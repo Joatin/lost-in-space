@@ -3,7 +3,7 @@ name = "lost-in-space"
 version = "0.1.0"
 edition = "2024"
 keywords = ["plate-solver", "fits", "healpix"]
-description = ""
+description = "A high-performance plate solving library in Rust"
 license = "Apache-2.0 OR MIT"
 
 [dependencies]
