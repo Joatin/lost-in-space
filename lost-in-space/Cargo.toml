@@ -5,6 +5,7 @@ edition = "2024"
 keywords = ["plate-solver", "fits", "healpix"]
 description = "A high-performance plate solving library in Rust"
 license = "Apache-2.0 OR MIT"
+readme = "../README.md"
 
 [dependencies]
 realpix = "0.1"

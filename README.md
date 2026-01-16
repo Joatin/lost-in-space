@@ -1,3 +1,5 @@
+[![Cargo Build & Test](https://github.com/Joatin/lost-in-space/actions/workflows/ci.yaml/badge.svg)](https://github.com/Joatin/lost-in-space/actions/workflows/ci.yaml)
+
 # Lost in Space
 
 A high-performance plate solving library in Rust. **Lost in Space** supports both **relative image solving** (matching 
