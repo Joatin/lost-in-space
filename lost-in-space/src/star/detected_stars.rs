@@ -37,7 +37,11 @@ use std::path::Path;
 ///     centroids: vec![Centroid {
 /// position: TangentPosition { x: 1.5, y: 2.3 },
 /// flux: 15.0,
-/// fwhm: 3.2,}],
+/// fwhm: 3.2,
+/// elongation: 1.0,
+/// position_angle: 0.0,
+/// saturated: false,
+/// position_uncertainty: 0.1,}],
 ///     average_fwhm: 2.5,
 ///     image_width: 1024,
 ///     image_height: 768,

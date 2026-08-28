@@ -15,10 +15,16 @@ mod list_detected_stars_bayer;
 mod suppress_close_detections;
 
 #[cfg(feature = "fits")]
-mod green_centroid;
+mod psf;
+
+#[cfg(feature = "fits")]
+mod bayer_centroid;
 
 #[cfg(feature = "fits")]
 pub(super) use self::detect_stars_from_fits_image_hdu_grayscale::detect_stars_from_fits_image_hdu_grayscale;
 
 #[cfg(feature = "fits")]
 pub(super) use self::detect_stars_from_fits_image_hdu_bayer::detect_stars_from_fits_image_hdu_bayer;
+
+#[cfg(feature = "fits")]
+pub use self::list_detected_stars_bayer::SATURATION;

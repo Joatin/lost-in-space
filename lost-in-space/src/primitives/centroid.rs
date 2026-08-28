@@ -34,6 +34,10 @@ use latlong::TangentPosition;
 ///     position: TangentPosition { x: 1.5, y: 2.3 },
 ///     flux: 15.0,
 ///     fwhm: 3.2,
+///     elongation: 1.0,
+///     position_angle: 0.0,
+///     saturated: false,
+///     position_uncertainty: 0.1,
 /// };
 ///
 /// // Access centroid properties.
@@ -46,6 +50,27 @@ pub struct Centroid {
     pub position: TangentPosition<f64>,
     pub flux: f64,
     pub fwhm: f64,
+    /// Ratio of the star's major axis to its minor axis; 1.0 is round.
+    ///
+    /// Falls out of the profile fit for free, and is the number that says
+    /// whether the mount was tracking properly: round stars mean it was,
+    /// stretched ones mean it was not.
+    pub elongation: f64,
+    /// Direction of the major axis, in radians within `0..pi`.
+    ///
+    /// Meaningless for a round star. Where a whole frame's stars share an
+    /// angle, that is the direction the image drifted during the exposure.
+    pub position_angle: f64,
+    /// Whether the star's core clipped, so its peak pixels carry no value.
+    pub saturated: bool,
+    /// Standard error of this position, in pixels.
+    ///
+    /// Comes from the curvature of the profile fit at its solution, so it
+    /// accounts for everything that made the star hard to locate: faintness,
+    /// a clipped core, too few pixels. An astrometric fit can then weight each
+    /// star by how much it deserves to be believed instead of sorting stars
+    /// into trusted and untrusted by some threshold.
+    pub position_uncertainty: f64,
 }
 
 impl From<Centroid> for [f64; 2] {

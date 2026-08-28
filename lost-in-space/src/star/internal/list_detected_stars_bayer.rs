@@ -4,8 +4,16 @@ use crate::star::internal::is_green::IsGreen;
 use image::{ImageBuffer, Luma};
 use rayon::iter::ParallelIterator;
 
-const SATURATION: f64 = 0.90;
-const DETECT_SIGMA: f64 = 40.0; // detection threshold
+/// Above this the sensor has clipped and the pixel carries no usable value.
+pub const SATURATION: f64 = 0.90;
+
+/// Detection threshold, in units of the local background noise.
+///
+/// A star has to stand this far above the sky to be counted. Set high, the
+/// detector returns only a handful of stars per frame -- and a plate solver
+/// needs the catalogue's stars, not merely some stars, so a threshold that
+/// discards four fifths of the field is the difference between solving and not.
+const DETECT_SIGMA: f64 = 15.0;
 const NBR: [(i32, i32); 8] = [
     (-1, -1),
     (0, -1),
@@ -31,10 +39,10 @@ pub fn list_detected_stars_bayer<T: IsGreen + Send + Sync>(
 
             let value = pixel[0];
 
-            if value >= SATURATION {
-                return None;
-            };
-
+            // A saturated core is still a star, and usually one of the
+            // brightest in the frame -- exactly the ones an index is built
+            // from. Its position comes from the unsaturated wings instead of
+            // being thrown away; see `green_centroid`.
             let signal = value - bg_map.at(x, y);
 
             if signal <= 0.0 {
@@ -62,7 +70,10 @@ pub fn list_detected_stars_bayer<T: IsGreen + Send + Sync>(
                     continue;
                 }
 
-                if image.get_pixel(nx, ny)[0] >= value {
+                // Strictly greater, so a flat saturated core still yields a
+                // peak; the plateau's duplicates are collapsed afterwards by
+                // `suppress_close_detections`.
+                if image.get_pixel(nx, ny)[0] > value {
                     is_peak = false;
                     break;
                 }

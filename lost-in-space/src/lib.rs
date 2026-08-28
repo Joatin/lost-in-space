@@ -22,10 +22,12 @@
 
 pub mod catalog;
 mod error;
+pub mod index;
 mod plate_solve;
 pub mod primitives;
 pub mod quad;
 mod result;
+pub mod solve;
 pub mod star;
 
 pub use self::error::Error;

@@ -2,12 +2,13 @@ use crate::catalog::catalog_star::CatalogStar;
 use kiddo::{ImmutableKdTree, SquaredEuclidean};
 use latlong::{Declination, RaDec, RightAscension};
 use log::info;
+use std::sync::Arc;
 
 #[derive(Debug, Clone)]
 pub struct StarCatalog {
     name: String,
-    stars: Vec<CatalogStar>,
-    tree: ImmutableKdTree<f64, 2>,
+    stars: Arc<Vec<CatalogStar>>,
+    tree: Arc<ImmutableKdTree<f64, 2>>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -28,8 +29,8 @@ impl StarCatalog {
         let tree = ImmutableKdTree::new_from_slice(&slice);
         Self {
             name: name.to_string(),
-            stars,
-            tree,
+            stars: Arc::new(stars),
+            tree: Arc::new(tree),
         }
     }
 
@@ -66,7 +67,7 @@ impl StarCatalog {
                 .read_rows()
                 .map_err(|e| crate::Error::FitsIoError(e.into()))?;
 
-            let stars: Vec<CatalogStar> = entries
+            let mut stars: Vec<CatalogStar> = entries
                 .into_iter()
                 .map(|entry| CatalogStar {
                     id: entry.source_id,
@@ -77,6 +78,8 @@ impl StarCatalog {
                     magnitude: entry.phot_g_mean_mag,
                 })
                 .collect();
+
+            stars.sort_by(|star1, star2| star1.magnitude.total_cmp(&star2.magnitude));
 
             info!("Loaded Gaia dr3 catalog. {} stars found", stars.len());
             let catalog = StarCatalog::new("gaia_dr3_catalog", stars);

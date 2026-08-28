@@ -1,5 +1,15 @@
 use fits_io::header::BayerPattern;
 
+/// The three colours a Bayer mosaic samples.
+///
+/// The two green sites in each 2x2 block carry the same filter and are treated
+/// as one channel.
+pub const CHANNELS: usize = 3;
+
+pub const RED: usize = 0;
+pub const GREEN: usize = 1;
+pub const BLUE: usize = 2;
+
 pub trait IsGreen {
     fn is_green(&self, x: u32, y: u32) -> bool;
 }
@@ -11,5 +21,81 @@ impl IsGreen for BayerPattern {
             BayerPattern::RGGB | BayerPattern::BGGR => (x + y) % 2 == 1,
             BayerPattern::GRBG | BayerPattern::GBRG => (x + y) % 2 == 0,
         }
+    }
+}
+
+/// Which colour filter sits over a given pixel.
+pub trait BayerChannel {
+    fn channel(&self, x: u32, y: u32) -> usize;
+}
+
+impl BayerChannel for BayerPattern {
+    #[inline]
+    fn channel(&self, x: u32, y: u32) -> usize {
+        // The pattern names the 2x2 block reading left to right, top to bottom,
+        // so the two bits of (x, y) parity select a letter from it.
+        let corner =
+            (usize::try_from(y % 2).unwrap_or(0) << 1) | usize::try_from(x % 2).unwrap_or(0);
+        let block = match self {
+            BayerPattern::RGGB => [RED, GREEN, GREEN, BLUE],
+            BayerPattern::BGGR => [BLUE, GREEN, GREEN, RED],
+            BayerPattern::GRBG => [GREEN, RED, BLUE, GREEN],
+            BayerPattern::GBRG => [GREEN, BLUE, RED, GREEN],
+        };
+        block[corner]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The channel map and the green test must describe the same mosaic.
+    #[test]
+    fn green_sites_agree_between_the_two_views() {
+        for pattern in [
+            BayerPattern::RGGB,
+            BayerPattern::BGGR,
+            BayerPattern::GRBG,
+            BayerPattern::GBRG,
+        ] {
+            for y in 0..4 {
+                for x in 0..4 {
+                    assert_eq!(
+                        pattern.is_green(x, y),
+                        pattern.channel(x, y) == GREEN,
+                        "{pattern:?} disagrees at ({x}, {y})"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Every 2x2 block must hold one red, two greens and one blue.
+    #[test]
+    fn every_block_has_the_right_colours() {
+        for pattern in [
+            BayerPattern::RGGB,
+            BayerPattern::BGGR,
+            BayerPattern::GRBG,
+            BayerPattern::GBRG,
+        ] {
+            let mut counts = [0usize; CHANNELS];
+            for y in 0..2 {
+                for x in 0..2 {
+                    counts[pattern.channel(x, y)] += 1;
+                }
+            }
+            assert_eq!(counts, [1, 2, 1], "{pattern:?} has {counts:?}");
+        }
+    }
+
+    #[test]
+    fn rggb_places_red_at_the_origin() {
+        assert_eq!(BayerPattern::RGGB.channel(0, 0), RED);
+        assert_eq!(BayerPattern::RGGB.channel(1, 1), BLUE);
+        assert_eq!(BayerPattern::BGGR.channel(0, 0), BLUE);
+        assert_eq!(BayerPattern::GRBG.channel(1, 0), RED);
+        assert_eq!(BayerPattern::GBRG.channel(0, 1), RED);
     }
 }

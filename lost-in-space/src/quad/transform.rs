@@ -36,6 +36,10 @@ impl Transform {
                 },
                 flux: 0.0,
                 fwhm: 0.0,
+                elongation: 1.0,
+                position_angle: 0.0,
+                saturated: false,
+                position_uncertainty: 1.0,
             },
             ra_dec,
         )
