@@ -3,6 +3,7 @@
 mod builder;
 mod code;
 mod format;
+mod manifest;
 mod quad_layer;
 mod star_table;
 
@@ -14,6 +15,7 @@ pub use self::code::{CODE_MAX, CODE_MIN, CODE_SPAN, Point, QuadCode, project_abo
 pub use self::format::{
     MAX_BINS, MIN_BINS, QuadLayerHeader, Star, StarTableHeader, bin_count, bin_key, choose_bins,
 };
+pub use self::manifest::{DEFAULT_BASE_URL, PUBLISHED, PublishedIndex, recommended};
 pub use self::quad_layer::{
     LayerOptions, LayerStats, QuadLayer, QuadMatch, build_quad_layer, field_of_view_bounds,
     scale_bounds, write_quad_layer,

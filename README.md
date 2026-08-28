@@ -48,27 +48,26 @@ describes the optics rather than the particular stars it was fitted to.
 
 ## Getting started
 
-Solving needs a sky index. Indexes are large derived data, so they are built
-rather than shipped:
+Solving needs a sky index — too large to ship in the crate, so it is downloaded:
 
 ```sh
-python3 tools/fetch_gaia.py          # Gaia DR3 from the GAVO mirror, ~3 h, 2.8 GB
-cargo run --release -p index-builder -- \
-    --catalogue ~/.cache/lost-in-space/gaia-dr3-g16 \
-    --out       ~/.cache/lost-in-space/index-g12 \
-    --max-magnitude 12               # ~45 s, 252 MB
-```
-
-Then:
-
-```sh
-lost-in-space index list             # what is installed, and what it covers
+cargo install --path cli
+lost-in-space index fetch g12        # 193 MiB, verified after unpacking
 lost-in-space solve frame.fit        # finds the index automatically
 ```
 
-Which index you need follows from your optics, and deeper is not automatically
-better — an index built far past what your camera detects produces quads made of
-stars it cannot see. See [docs/indexes.md](docs/indexes.md).
+Which index you need follows from your optics, and **deeper is not better**: an
+index built past what your camera detects is made of stars it cannot see, and it
+is far slower on a wide field. Use the shallowest one that covers you.
+
+| your field    | index | download |
+|---------------|-------|----------|
+| 2.5° - 117°   | `g12` | 193 MiB  |
+| 1.2° - 5°     | `g14` | 914 MiB  |
+| 0.6° - 2.5°   | `g16` | build it |
+
+Indexes can also be built from scratch — the catalogue fetcher and builder are
+included. See [docs/indexes.md](docs/indexes.md).
 
 ## As a library
 
@@ -118,9 +117,13 @@ Blind and relative solving both work and are covered by 154 tests, including
 end-to-end solves of real frames and simulated ones across a range of field
 sizes, mirrored optics, saturated stars and missing detections.
 
-Verified from about 1° to 100° of field. Narrower fields need a deeper index and
-are not yet verified — see [docs/indexes.md](docs/indexes.md). Prebuilt indexes
-are not yet hosted anywhere; for now, build them locally.
+Field sizes from 0.6° to 117° solve, given the right index; the measured
+per-index ranges are in [docs/indexes.md](docs/indexes.md). Below about 0.3°
+nothing solves, and the limit is the catalogue rather than the code — a G<16 cut
+puts only sixty stars in a third of a degree.
+
+Where solving fails it refuses rather than guessing. That is deliberate and
+tested: a wrong answer that reports success is worse than no answer.
 
 ## Contributing
 

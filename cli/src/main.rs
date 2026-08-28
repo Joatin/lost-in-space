@@ -7,7 +7,7 @@ use clap::{Parser, Subcommand};
 use fits_io::Fits;
 use fits_io::fs::FsFits;
 use fits_io::hdu::HDU;
-use lost_in_space::index::SkyIndex;
+use lost_in_space::index::{DEFAULT_BASE_URL, PUBLISHED, PublishedIndex, SkyIndex};
 use lost_in_space::solve::{ScaleHint, Solution, SolveOptions, solve};
 use lost_in_space::star::detect_stars_from_fits_image_hdu;
 
@@ -57,6 +57,24 @@ enum IndexCommand {
         #[arg(long)]
         store: Option<PathBuf>,
     },
+    /// Download a published index.
+    Fetch {
+        /// Which index, or `auto` to take the one for a given field.
+        name: String,
+
+        #[arg(long)]
+        store: Option<PathBuf>,
+
+        /// Where to fetch from, if not the published location.
+        #[arg(long, env = "LOST_IN_SPACE_INDEX_URL")]
+        base_url: Option<String>,
+
+        /// Replace an index that is already installed.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Show the published indexes, installed or not.
+    Available,
 }
 
 fn main() {
@@ -80,6 +98,37 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 println!("{}", index_store(store.as_deref()).display());
                 Ok(())
             }
+            IndexCommand::Available => {
+                println!(
+                    "{:<12} {:>10} {:>10} {:>22}",
+                    "index", "magnitude", "installed", "fields it serves"
+                );
+                for index in PUBLISHED {
+                    println!(
+                        "{:<12} {:>10.1} {:>9.0}M {:>10.2}° - {:>7.1}°   {}",
+                        index.name,
+                        index.magnitude,
+                        index.installed_bytes as f64 / (1024.0 * 1024.0),
+                        index.narrowest_field,
+                        index.widest_field,
+                        if index.published {
+                            "fetchable"
+                        } else {
+                            "build locally"
+                        },
+                    );
+                }
+                println!();
+                println!("Use the shallowest one that covers your field: an index built deeper");
+                println!("than your camera reaches is made of stars it cannot detect.");
+                Ok(())
+            }
+            IndexCommand::Fetch {
+                name,
+                store,
+                base_url,
+                force,
+            } => fetch_index(&name, store.as_deref(), base_url.as_deref(), force),
         },
     }
 }
@@ -171,6 +220,102 @@ fn list_indexes(store: Option<&Path>) -> Result<(), Box<dyn std::error::Error>> 
             high
         );
     }
+    Ok(())
+}
+
+/// Downloads and unpacks a published index.
+fn fetch_index(
+    name: &str,
+    store: Option<&Path>,
+    base_url: Option<&str>,
+    force: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let wanted: &PublishedIndex = PUBLISHED
+        .iter()
+        .find(|index| index.name == name || index.name.trim_start_matches("index-") == name)
+        .ok_or_else(|| {
+            format!("no published index called {name}; `lost-in-space index available` lists them")
+        })?;
+
+    if !wanted.published {
+        return Err(format!(
+            "{} is not published -- it compresses to {:.1} GB, over what a release asset can \
+             hold. Build it locally; see docs/indexes.md",
+            wanted.name,
+            wanted.download_bytes as f64 / (1024.0 * 1024.0 * 1024.0)
+        )
+        .into());
+    }
+
+    let store = index_store(store);
+    let destination = store.join(wanted.name);
+    if destination.join("stars.lis").exists() && !force {
+        println!(
+            "{} is already installed at {}",
+            wanted.name,
+            destination.display()
+        );
+        return Ok(());
+    }
+
+    let base = base_url.unwrap_or(DEFAULT_BASE_URL).trim_end_matches('/');
+    let url = format!("{base}/{}", wanted.archive());
+
+    println!(
+        "Fetching {} ({:.0} MB installed) from {url}",
+        wanted.name,
+        wanted.installed_bytes as f64 / (1024.0 * 1024.0)
+    );
+
+    std::fs::create_dir_all(&store)?;
+
+    let response = ureq::get(&url).call().map_err(|error| match error {
+        ureq::Error::Status(404, _) => format!(
+            "{url} is not published yet; build the index locally instead, see docs/indexes.md"
+        ),
+        // ureq already names the URL in its own message.
+        other => other.to_string(),
+    })?;
+
+    // Unpack into a temporary directory and move it into place only once it is
+    // complete, so an interrupted download cannot leave a half-index that looks
+    // installed.
+    let staging = store.join(format!(".{}-partial", wanted.name));
+    let _ = std::fs::remove_dir_all(&staging);
+    std::fs::create_dir_all(&staging)?;
+
+    let decoder = zstd::Decoder::new(response.into_reader())?;
+    tar::Archive::new(decoder).unpack(&staging)?;
+
+    // The archive holds one directory, named for the index.
+    let unpacked = staging.join(wanted.name);
+    let source = if unpacked.exists() {
+        unpacked
+    } else {
+        staging.clone()
+    };
+
+    if destination.exists() {
+        std::fs::remove_dir_all(&destination)?;
+    }
+    std::fs::rename(&source, &destination)?;
+    let _ = std::fs::remove_dir_all(&staging);
+
+    // Read it back and check it against its own checksums before declaring it
+    // installed; a truncated download would otherwise surface much later.
+    let index = SkyIndex::open(&destination)?;
+    index.stars().verify()?;
+    for layer in index.layers() {
+        layer.verify()?;
+    }
+
+    println!(
+        "Installed {} at {}: {} stars, {} layers, verified",
+        wanted.name,
+        destination.display(),
+        index.stars().len(),
+        index.layers().len()
+    );
     Ok(())
 }
 

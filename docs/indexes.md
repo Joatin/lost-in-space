@@ -4,11 +4,20 @@ Solving an image blind means matching star patterns against a precomputed index
 of the whole sky. The index is large, derived data: it is built from a star
 catalogue, not shipped inside the crate, and it is rebuildable in minutes.
 
+## Getting one
+
+```sh
+lost-in-space index available     # what exists
+lost-in-space index fetch g12     # download and verify it
+lost-in-space index list          # what is installed
+```
+
+`lost-in-space solve` then finds them itself.
+
 ## Which index you need
 
-An index serves a range of **field sizes**, and which one you want follows from
-your optics rather than from your camera. The field is
-`sensor width / focal length`, in radians:
+Which index follows from your optics. The field is `sensor width / focal
+length`, in radians:
 
 | focal length | sensor      | field | index |
 |--------------|-------------|-------|-------|
@@ -16,68 +25,58 @@ your optics rather than from your camera. The field is
 | 50 mm        | full frame  | 39°   | `g12` |
 | 247 mm       | APS-C       | 5.2°  | `g12` |
 | 500 mm       | APS-C       | 2.6°  | `g12` |
-| 1000 mm      | APS-C       | 1.3°  | `g12` |
-| 2000 mm      | APS-C       | 0.64° | `g12` |
-| 2000 mm      | 1/2.8" chip | 0.16° | `g14` |
-
-`lost-in-space index list` prints what each installed index covers, and
-`lost-in-space solve` picks among them automatically.
+| 1000 mm      | APS-C       | 1.3°  | `g14` |
+| 2000 mm      | APS-C       | 0.64° | `g16` |
 
 ## The series
 
-Each index is a magnitude cut of Gaia DR3, with positions propagated to a common
-epoch. The cut is what sets the deepest layer, and therefore the narrowest field
-the index can serve.
+Each index is a magnitude cut of Gaia DR3, propagated to epoch J2026.0.
 
-| index | magnitude | stars  | quads  | layers reach  | size   |
-|-------|-----------|--------|--------|---------------|--------|
-| `g12` | G < 12    | 3.1 M  | 4.2 M  | 0.46° - 117°  | 252 MB |
-| `g14` | G < 14    | 16.8 M | 16.8 M | 0.23° - 117°  | 1.1 GB |
-| `g16` | G < 16    | 76 M   | ~67 M  | 0.11° - 117°  | ~5 GB  |
+| index | magnitude | stars  | quads  | fields solved | download | installed |
+|-------|-----------|--------|--------|---------------|----------|-----------|
+| `g12` | G < 12    | 3.1 M  | 4.2 M  | 2.5° - 117°   | 193 MiB  | 252 MB    |
+| `g14` | G < 14    | 16.8 M | 16.8 M | 1.2° - 5°     | 914 MiB  | 1.1 GB    |
+| `g16` | G < 16    | 78 M   | 66 M   | 0.6° - 2.5°   | build it | 5.0 GB    |
 
-`g12` covers essentially every amateur setup and is the one to install if you
-install only one. The deeper indexes exist for long focal lengths on small
-sensors, and cost an order of magnitude in size for each step.
+`g16` is not published: it compresses to about 3.9 GB, over the 2 GB limit on a
+release asset. Build it locally.
 
-### What "layers reach" means, and what is actually verified
+### Use the shallowest index that covers your field
 
-The range above is the span of *quad sizes* the index holds. It is a necessary
-condition, not a sufficient one: an index also has to put enough stars in the
-frame, and toward the narrow end that becomes the binding constraint. `g14`
-holds about 400 stars per square degree, which is a hundred stars in a one
-degree field and only a dozen in a third of a degree.
+Deeper is not better, in two separate ways.
 
-Measured, by simulating frames from the index's own stars and solving them blind
+An index built past what your camera detects is made of quads whose stars it
+cannot see. A `g16` index tested against a 5° frame from a 247 mm lens yielded
+**0 usable quads out of 4784** for exactly that reason.
+
+And a deep index is slow on a wide field, because every candidate is verified
+against every catalogue star in the implied field. At 5° that is some sixty
+thousand stars per candidate: `g16` did not finish a five degree frame in ten
+minutes, where `g12` solves one in half a second.
+
+### The ranges are measured, not derived
+
+An index's layers reach narrower than the range quoted. What binds first is how
+many stars it puts in the frame -- solving wants a couple of hundred, and falls
+off below that well before the geometry runs out. Measured by simulating frames
+from each index's own stars and solving them blind, three pointings each
 (`examples/simulate_and_solve.rs`):
 
-| field | `g12`        | `g14`        |
-|-------|--------------|--------------|
-| 5°    | solves       | solves       |
-| 2.5°  | solves       | solves       |
-| 1.2°  | solves       | solves       |
-| 0.6°  | -            | not verified |
-| 0.3°  | -            | too few stars |
+| field | stars in frame | `g12` | `g14` | `g16` |
+|-------|----------------|-------|-------|-------|
+| 5.0°  | 789 / - / -    | 3/3   | -     | slow  |
+| 2.5°  | 202 / 998 / -  | 3/3   | 3/3   | slow  |
+| 1.2°  | 47 / 229 / 955 | 1/3   | 3/3   | 3/3   |
+| 0.6°  | 11 / 57 / 248  | 0/3   | 0/3   | 3/3   |
+| 0.3°  | - / 12 / 61    | -     | 0/3   | 1/3   |
+| 0.15° | - / - / 14     | -     | -     | 0/3   |
 
-Real frames of 5.2° solve against `g12` in about half a second, matching some
-2500 catalogue stars with a residual under half an arcsecond.
+Nothing solves below about 0.3°, and the reason is the catalogue rather than the
+code: a G<16 cut puts only sixty stars in a 0.3° field. Going deeper means
+distributing a substantially larger catalogue.
 
-The narrow end is **unverified rather than known-bad**. The simulation detects
-only a subset of the index's own stars, which is realistic for a wide field --
-where a camera sees roughly what the index holds -- but pessimistic for a narrow
-one, where a long focal length reaches several magnitudes deeper than `g14` and
-would detect essentially all of them. Confirming it needs either a real
-narrow-field frame or a deeper index to simulate from.
-
-### Why deeper is not simply better
-
-An index describes stars at a particular density, and a camera can only match
-stars it actually detects. Building the index from a catalogue much deeper than
-the camera reaches produces quads made of stars the camera cannot see: a G<16
-index tested against a 5° frame from a 247 mm lens yielded **0 usable quads out
-of 4784**, because every one of them used stars fainter than that setup records.
-
-So the magnitude cut is matched to the field size, not maximised. Use the
-shallowest index that covers your field.
+No failure in any of these runs was a wrong answer -- every one was an honest
+refusal, which is the behaviour that matters.
 
 ## Building one
 
