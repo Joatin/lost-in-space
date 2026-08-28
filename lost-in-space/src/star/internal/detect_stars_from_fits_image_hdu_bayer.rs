@@ -1,8 +1,8 @@
-use crate::star::DetectedStars;
 use crate::star::internal::background_map::BackgroundMap;
 use crate::star::internal::bayer_centroid::bayer_centroid;
 use crate::star::internal::list_detected_stars_bayer::list_detected_stars_bayer;
 use crate::star::internal::suppress_close_detections::suppress_close_detections;
+use crate::star::{DetectedStars, DetectionOptions};
 use fits_io::header::BayerPattern;
 use image::{ImageBuffer, Luma};
 use rayon::iter::IntoParallelRefIterator;
@@ -21,6 +21,7 @@ const CENTROID_RADIUS: usize = 5;
 pub fn detect_stars_from_fits_image_hdu_bayer(
     image: ImageBuffer<Luma<f64>, Vec<f64>>,
     bayer_pattern: BayerPattern,
+    options: DetectionOptions,
 ) -> crate::Result<DetectedStars> {
     let background_map = BackgroundMap::build_from_bayer(&image, 64, 0.5, Some(bayer_pattern));
 
@@ -37,6 +38,7 @@ pub fn detect_stars_from_fits_image_hdu_bayer(
                 detection.y,
                 CENTROID_RADIUS,
                 bayer_pattern,
+                options.profile,
             )
         })
         .collect::<Vec<_>>();

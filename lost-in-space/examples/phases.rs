@@ -16,7 +16,7 @@ use fits_io::fs::FsFits;
 use fits_io::hdu::{HDU, ImageHDU};
 use lost_in_space::index::SkyIndex;
 use lost_in_space::solve::{ImageQuadOptions, ScaleHint, SolveOptions, build_image_quads, solve};
-use lost_in_space::star::detect_stars_from_fits_image_hdu;
+use lost_in_space::star::{DetectionOptions, ProfileFit, detect_stars_from_fits_image_hdu_with};
 
 fn main() -> lost_in_space::Result<()> {
     let mut args = std::env::args().skip(1);
@@ -34,7 +34,14 @@ fn main() -> lost_in_space::Result<()> {
     drop(raw);
 
     let t = Instant::now();
-    let detected = detect_stars_from_fits_image_hdu(fits.primary_hdu())?;
+    // `PROFILE=moments|circular|full` prices the profile models against each other.
+    let profile = match std::env::var("PROFILE").as_deref() {
+        Ok("moments") => ProfileFit::Moments,
+        Ok("circular") => ProfileFit::Circular,
+        _ => ProfileFit::Full,
+    };
+    let detected =
+        detect_stars_from_fits_image_hdu_with(fits.primary_hdu(), DetectionOptions { profile })?;
     println!(
         "detect stars    {:>10.1?}  ({} stars)",
         t.elapsed(),

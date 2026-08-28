@@ -1,6 +1,6 @@
-use crate::star::DetectedStars;
 use crate::star::internal::detect_stars_from_fits_image_hdu_bayer;
 use crate::star::internal::detect_stars_from_fits_image_hdu_grayscale;
+use crate::star::{DetectedStars, DetectionOptions};
 use fits_io::hdu::ImageHDU;
 
 /// Detects stars from a FITS (Flexible Image Transport System) image HDU (Header Data Unit).
@@ -34,12 +34,21 @@ use fits_io::hdu::ImageHDU;
 /// }
 /// ```
 pub fn detect_stars_from_fits_image_hdu<T: ImageHDU>(hdu: &T) -> crate::Result<DetectedStars> {
+    detect_stars_from_fits_image_hdu_with(hdu, DetectionOptions::default())
+}
+
+/// [`detect_stars_from_fits_image_hdu`], choosing how much effort to spend
+/// measuring each star. See [`crate::star::ProfileFit`].
+pub fn detect_stars_from_fits_image_hdu_with<T: ImageHDU>(
+    hdu: &T,
+    options: DetectionOptions,
+) -> crate::Result<DetectedStars> {
     if let Some(image) = hdu
         .read_image(0)
         .map_err(|e| crate::Error::FitsIoError(e))?
     {
         if let Some(bayer_pattern) = image.bayer_pattern() {
-            detect_stars_from_fits_image_hdu_bayer(image.normalized(), *bayer_pattern)
+            detect_stars_from_fits_image_hdu_bayer(image.normalized(), *bayer_pattern, options)
         } else {
             detect_stars_from_fits_image_hdu_grayscale(image.normalized())
         }

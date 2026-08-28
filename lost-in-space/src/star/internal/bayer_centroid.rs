@@ -1,4 +1,5 @@
 use crate::primitives::Centroid;
+use crate::star::ProfileFit;
 use crate::star::internal::background_map::BackgroundMap;
 use crate::star::internal::is_green::BayerChannel;
 use crate::star::internal::is_green::IsGreen;
@@ -57,6 +58,7 @@ pub fn bayer_centroid<T: IsGreen + BayerChannel + Send + Sync>(
     y0: u32,
     radius: usize,
     pattern: T,
+    profile: ProfileFit,
 ) -> Option<Centroid> {
     let width = image.width();
     let height = image.height();
@@ -196,7 +198,32 @@ pub fn bayer_centroid<T: IsGreen + BayerChannel + Send + Sync>(
         background: 0.0,
     };
 
+    let from_moments = Centroid {
+        position: TangentPosition { x: cx, y: cy },
+        flux,
+        fwhm,
+        elongation: 1.0,
+        position_angle: 0.0,
+        saturated,
+        position_uncertainty: FALLBACK_UNCERTAINTY,
+    };
+    if profile == ProfileFit::Moments {
+        return Some(from_moments);
+    }
+
     if let Some(round) = fit_gaussian(&samples, seed) {
+        if profile == ProfileFit::Circular {
+            return Some(Centroid {
+                position: TangentPosition {
+                    x: round.x,
+                    y: round.y,
+                },
+                flux: round.flux(),
+                fwhm: round.fwhm(),
+                ..from_moments
+            });
+        }
+
         if let Some(elliptical) =
             fit_elliptical_gaussian(&samples, EllipticalFit::from_circular(&round))
         {
@@ -270,13 +297,5 @@ pub fn bayer_centroid<T: IsGreen + BayerChannel + Send + Sync>(
         });
     }
 
-    Some(Centroid {
-        position: TangentPosition { x: cx, y: cy },
-        flux,
-        fwhm,
-        elongation: 1.0,
-        position_angle: 0.0,
-        saturated,
-        position_uncertainty: FALLBACK_UNCERTAINTY,
-    })
+    Some(from_moments)
 }

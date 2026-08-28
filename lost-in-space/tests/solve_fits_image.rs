@@ -14,7 +14,9 @@ use fits_io::Fits;
 use fits_io::fs::FsFits;
 use lost_in_space::index::{IndexOptions, RawStar, SkyIndex, build_index};
 use lost_in_space::solve::{ScaleHint, Solution, SolveOptions, solve};
-use lost_in_space::star::detect_stars_from_fits_image_hdu;
+use lost_in_space::star::{
+    DetectionOptions, detect_stars_from_fits_image_hdu, detect_stars_from_fits_image_hdu_with,
+};
 
 /// 206.265 * 3.19 micron / 247 mm, from the frame headers.
 const EXPECTED_SCALE_ARCSEC: f64 = 2.6637;
@@ -95,9 +97,14 @@ struct Frame {
 }
 
 fn solve_frame(name: &str, use_hint: bool) -> Frame {
+    solve_frame_with(name, use_hint, DetectionOptions::default())
+}
+
+fn solve_frame_with(name: &str, use_hint: bool, options: DetectionOptions) -> Frame {
     let fits = FsFits::open(&asset(name)).expect("frame opens");
     let hint = use_hint.then(|| optics(&fits));
-    let detected = detect_stars_from_fits_image_hdu(fits.primary_hdu()).expect("stars detected");
+    let detected =
+        detect_stars_from_fits_image_hdu_with(fits.primary_hdu(), options).expect("stars detected");
 
     let options = SolveOptions {
         scale_hint: hint,
@@ -406,9 +413,10 @@ fn the_frames_show_consistent_trailing() {
         return;
     }
 
+    // Star shape is only measured by the detailed profile fit.
     let frames: Vec<Frame> = ["tests/test01.fit", "tests/test02.fit", "tests/test03.fit"]
         .into_iter()
-        .map(|name| solve_frame(name, true))
+        .map(|name| solve_frame_with(name, true, DetectionOptions::detailed()))
         .collect();
 
     for frame in &frames {

@@ -478,6 +478,17 @@ mod tests {
             let scaled = points.map(|[x, y]| [x * 0.01, y * 0.01]);
             let Some(reference) = QuadCode::from_points(&scaled) else { return Ok(()) };
 
+            // Whether `C` and `D` fall inside the containment circle is a
+            // yes-or-no test, and projecting the quad onto the sky moves them by
+            // a little -- third order in their separation. A quad sitting on
+            // that boundary can therefore be inside on the plane and outside on
+            // the sky, and neither answer is wrong. Only quads comfortably
+            // inside are required to survive the trip; a borderline one being
+            // dropped costs nothing, since it is one quad among millions.
+            let margin = |x: f64, y: f64| CONTAINMENT_R2 - ((x - 0.5).powi(2) + (y - 0.5).powi(2));
+            let [xc, yc, xd, yd] = reference.values.map(f64::from);
+            prop_assume!(margin(xc, yc) > 1e-3 && margin(xd, yd) > 1e-3);
+
             // Place the quad on the sky at (lon, lat), rotated by `roll`.
             let (sin_lon, cos_lon) = lon.sin_cos();
             let (sin_lat, cos_lat) = lat.sin_cos();
