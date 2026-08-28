@@ -1,5 +1,4 @@
 use crate::star::internal::background_tile::BackgroundTile;
-#[cfg(feature = "fits")]
 use crate::star::internal::is_green::IsGreen;
 use image::{ImageBuffer, Luma};
 use medians::Medianf64;
@@ -24,7 +23,6 @@ pub struct BackgroundMap {
 }
 
 impl BackgroundMap {
-    #[cfg(feature = "fits")]
     pub fn build_from_bayer<T: IsGreen + Send + Sync>(
         image: &ImageBuffer<Luma<f64>, Vec<f64>>,
         tile_size: u32,
@@ -128,6 +126,9 @@ impl BackgroundMap {
         self.sample(x, y).bg
     }
 
+    /// The noise alone. Kept beside [`BackgroundMap::at`] so the pair is
+    /// complete; detection asks for both at once through [`BackgroundMap::sample`].
+    #[allow(dead_code)]
     #[inline]
     pub fn sigma_at(&self, x: u32, y: u32) -> f64 {
         self.sample(x, y).sigma

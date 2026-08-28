@@ -170,11 +170,6 @@ pub fn bin_axis(value: f64, bins: u32) -> u32 {
     (scaled as i64).clamp(0, i64::from(bins) - 1) as u32
 }
 
-/// Composes a key from four already-computed axis bins.
-pub fn bin_key_from_axes(axes: [u32; 4], bins: u32) -> u32 {
-    axes.iter().fold(0, |key, axis| key * bins + axis)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -218,13 +213,6 @@ mod tests {
                 bin_count(bins) as u32 - 1
             );
         }
-    }
-
-    #[test]
-    fn bin_key_agrees_with_its_axis_form() {
-        let code = [0.1f32, -0.05, 0.9, 1.1];
-        let axes = code.map(|v| bin_axis(f64::from(v), MAX_BINS));
-        assert_eq!(bin_key(&code, MAX_BINS), bin_key_from_axes(axes, MAX_BINS));
     }
 
     /// A layer's grid must stay within its bounds and must not dwarf the layer

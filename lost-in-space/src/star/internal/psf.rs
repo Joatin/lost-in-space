@@ -541,8 +541,13 @@ impl MoffatFit {
 
     /// Integrated flux.
     ///
+    /// Not used by the centroid, which reports flux on the Gaussian's scale so
+    /// that every star is measured on one footing, but it is the correct figure
+    /// for this profile and belongs with the rest of its accessors.
+    ///
     /// Finite only for `beta > 1`: with shallower wings the profile's integral
     /// diverges, which is why the fit refuses to go there.
+    #[allow(dead_code)]
     pub fn flux(&self) -> f64 {
         let determinant = self.determinant();
         if determinant <= 0.0 || self.beta <= 1.0 {

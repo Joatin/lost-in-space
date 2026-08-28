@@ -1,3 +1,4 @@
+#[cfg(feature = "fits")]
 use fits_io::header::BayerPattern;
 
 /// The three colours a Bayer mosaic samples.
@@ -14,6 +15,7 @@ pub trait IsGreen {
     fn is_green(&self, x: u32, y: u32) -> bool;
 }
 
+#[cfg(feature = "fits")]
 impl IsGreen for BayerPattern {
     #[inline]
     fn is_green(&self, x: u32, y: u32) -> bool {
@@ -24,11 +26,36 @@ impl IsGreen for BayerPattern {
     }
 }
 
+/// A sensor with no colour filter array at all.
+///
+/// Monochrome cameras are the norm for serious astrophotography, and treating
+/// one as a mosaic with a single channel covering every pixel lets the whole
+/// detection path serve both without a second implementation. It also samples
+/// twice as densely as a Bayer green channel, which is the sampling limit the
+/// colour path spends real effort working around.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Mono;
+
+impl IsGreen for Mono {
+    #[inline]
+    fn is_green(&self, _x: u32, _y: u32) -> bool {
+        true
+    }
+}
+
+impl BayerChannel for Mono {
+    #[inline]
+    fn channel(&self, _x: u32, _y: u32) -> usize {
+        GREEN
+    }
+}
+
 /// Which colour filter sits over a given pixel.
 pub trait BayerChannel {
     fn channel(&self, x: u32, y: u32) -> usize;
 }
 
+#[cfg(feature = "fits")]
 impl BayerChannel for BayerPattern {
     #[inline]
     fn channel(&self, x: u32, y: u32) -> usize {
@@ -51,6 +78,7 @@ mod tests {
     use super::*;
 
     /// The channel map and the green test must describe the same mosaic.
+    #[cfg(feature = "fits")]
     #[test]
     fn green_sites_agree_between_the_two_views() {
         for pattern in [
@@ -72,6 +100,7 @@ mod tests {
     }
 
     /// Every 2x2 block must hold one red, two greens and one blue.
+    #[cfg(feature = "fits")]
     #[test]
     fn every_block_has_the_right_colours() {
         for pattern in [
@@ -90,6 +119,18 @@ mod tests {
         }
     }
 
+    /// A monochrome sensor uses every pixel, all of one channel.
+    #[test]
+    fn mono_covers_every_pixel() {
+        for y in 0..4 {
+            for x in 0..4 {
+                assert!(Mono.is_green(x, y));
+                assert_eq!(Mono.channel(x, y), GREEN);
+            }
+        }
+    }
+
+    #[cfg(feature = "fits")]
     #[test]
     fn rggb_places_red_at_the_origin() {
         assert_eq!(BayerPattern::RGGB.channel(0, 0), RED);

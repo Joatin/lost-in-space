@@ -1,9 +1,9 @@
 use crate::star::internal::background_map::BackgroundMap;
 use crate::star::internal::bayer_centroid::bayer_centroid;
+use crate::star::internal::is_green::{BayerChannel, IsGreen};
 use crate::star::internal::list_detected_stars_bayer::list_detected_stars_bayer;
 use crate::star::internal::suppress_close_detections::suppress_close_detections;
 use crate::star::{DetectedStars, DetectionOptions};
-use fits_io::header::BayerPattern;
 use image::{ImageBuffer, Luma};
 use rayon::iter::IntoParallelRefIterator;
 use rayon::iter::ParallelIterator;
@@ -18,14 +18,19 @@ use rayon::iter::ParallelIterator;
 const MIN_SEPARATION: u32 = 8;
 const CENTROID_RADIUS: usize = 5;
 
-pub fn detect_stars_from_fits_image_hdu_bayer(
+/// Finds and measures the stars in a frame.
+///
+/// Generic over the sensor layout, so a Bayer mosaic and a monochrome sensor
+/// share one implementation: the layout only decides which pixels carry which
+/// colour, and a mono sensor answers "all of them, one colour".
+pub fn detect_stars_in_frame<T: IsGreen + BayerChannel + Copy + Send + Sync>(
     image: ImageBuffer<Luma<f64>, Vec<f64>>,
-    bayer_pattern: BayerPattern,
+    layout: T,
     options: DetectionOptions,
 ) -> crate::Result<DetectedStars> {
-    let background_map = BackgroundMap::build_from_bayer(&image, 64, 0.5, Some(bayer_pattern));
+    let background_map = BackgroundMap::build_from_bayer(&image, 64, 0.5, Some(layout));
 
-    let mut detections = list_detected_stars_bayer(&image, &background_map, bayer_pattern);
+    let mut detections = list_detected_stars_bayer(&image, &background_map, layout);
     suppress_close_detections(&mut detections, MIN_SEPARATION);
 
     let mut centroids = detections
@@ -37,7 +42,7 @@ pub fn detect_stars_from_fits_image_hdu_bayer(
                 detection.x,
                 detection.y,
                 CENTROID_RADIUS,
-                bayer_pattern,
+                layout,
                 options.profile,
             )
         })

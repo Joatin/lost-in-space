@@ -1,10 +1,5 @@
-mod compute_final_rms;
-mod find_inliers;
 mod quad_signature;
-mod ra_dec_to_tangent;
-mod refit_transform;
 mod select_stars;
-mod verify_candidate_adaptive;
 
 mod centroid_match;
 mod match_stars_nn;

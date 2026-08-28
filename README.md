@@ -28,7 +28,8 @@ solved against index-g12 in 394ms
 - **Optical distortion.** Fits and reports a polynomial lens model, and hands it
   back so it can be applied to other data from the same optics.
 - **Star detection and photometry.** Profile fitting across all colours of a
-  Bayer mosaic, with saturated cores handled rather than discarded.
+  Bayer mosaic, with saturated cores handled rather than discarded. Monochrome
+  sensors and ordinary images work too.
 - Pure Rust, parallel via [`rayon`](https://crates.io/crates/rayon), no runtime
   dependencies beyond the index files.
 
@@ -91,8 +92,10 @@ println!("{} {}", solution.ra_degrees, solution.dec_degrees);
 let sky = solution.wcs.pixel_to_sky(100.0, 250.0);   // any pixel, any time
 ```
 
-The `fits` feature adds FITS reading. Without it the library works from
-[`image`](https://crates.io/crates/image) buffers and pre-detected star lists.
+`detect_stars_from_fits_image_hdu` handles both Bayer and monochrome frames.
+For anything already decoded -- a PNG or TIFF export -- use
+`detect_stars_from_image`, which needs no FITS support at all; the `fits`
+feature only adds FITS reading.
 
 ## How it works
 

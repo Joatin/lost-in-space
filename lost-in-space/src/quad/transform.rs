@@ -45,15 +45,6 @@ impl Transform {
         )
     }
 
-    fn tangent_to_ra_dec(point: &TangentPosition<f64>, ra_dec0: RaDec<f64>) -> RaDec<f64> {
-        let ra = ra_dec0.ra.radians() + point.x / ra_dec0.dec.cos();
-        let dec = ra_dec0.dec.radians() + point.y;
-        RaDec {
-            ra: RightAscension::from_radians(ra),
-            dec: Declination::from_radians(dec),
-        }
-    }
-
     pub fn centroid_to_radec(&self, centroid: &Centroid, ra_dec: RaDec<f64>) -> RaDec<f64> {
         let ra0 = ra_dec.ra.radians();
         let dec0 = ra_dec.dec.radians();

@@ -1,5 +1,5 @@
-use crate::star::internal::detect_stars_from_fits_image_hdu_bayer;
-use crate::star::internal::detect_stars_from_fits_image_hdu_grayscale;
+use crate::star::internal::detect_stars_in_frame;
+use crate::star::internal::is_green::Mono;
 use crate::star::{DetectedStars, DetectionOptions};
 use fits_io::hdu::ImageHDU;
 
@@ -47,10 +47,11 @@ pub fn detect_stars_from_fits_image_hdu_with<T: ImageHDU>(
         .read_image(0)
         .map_err(|e| crate::Error::FitsIoError(e))?
     {
-        if let Some(bayer_pattern) = image.bayer_pattern() {
-            detect_stars_from_fits_image_hdu_bayer(image.normalized(), *bayer_pattern, options)
-        } else {
-            detect_stars_from_fits_image_hdu_grayscale(image.normalized())
+        // A frame either names its colour filter array or has none, and a
+        // monochrome sensor is just the case where every pixel is usable.
+        match image.bayer_pattern() {
+            Some(pattern) => detect_stars_in_frame(image.normalized(), *pattern, options),
+            None => detect_stars_in_frame(image.normalized(), Mono, options),
         }
     } else {
         Err(crate::Error::NoImageInFitsFile)

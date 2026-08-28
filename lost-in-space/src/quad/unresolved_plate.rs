@@ -86,7 +86,7 @@ impl UnresolvedPlate {
 
     pub fn plate_solve_relative(&self, plate: &UnresolvedPlate) -> Option<RelativePlate> {
         let matches = match_stars_nn(&self.centroids, &plate.centroids, 150.0, 500);
-        let Some((t0, inliers)) = ransac_fit(&matches, 100, 2.0) else {
+        let Some((_transform, inliers)) = ransac_fit(&matches, 100, 2.0) else {
             return None;
         };
 

@@ -58,4 +58,7 @@ pub enum Error {
 
     #[error("The image does not have enough detected stars to solve")]
     NotEnoughStarsToSolve,
+
+    #[error("The image dimensions do not match its pixel data")]
+    InvalidImageSize,
 }

@@ -56,8 +56,8 @@ fn select_baselines(
 fn quads_from_baselines<'a>(
     baselines: impl ParallelIterator<Item = ((usize, &'a Centroid), (usize, &'a Centroid))>,
     selected_centroids: &Vec<Centroid>,
-    min_baseline: f64,
-    max_baseline: f64,
+    _min_baseline: f64,
+    _max_baseline: f64,
 ) -> impl ParallelIterator<Item = (usize, usize, usize, usize)> {
     baselines.flat_map_iter(move |((index_a, centroid_a), (index_b, centroid_b))| {
         selected_centroids
