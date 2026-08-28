@@ -1,5 +1,4 @@
 use crate::primitives::Centroid;
-use crate::quad::internal::CentroidMatch;
 use latlong::{Declination, RaDec, RightAscension, TangentPosition};
 
 /// Tranform, maps pixel space to tangent space
@@ -162,99 +161,6 @@ impl Transform {
             translate_y,
             cos_t,
             sin_t,
-        })
-    }
-
-    pub(crate) fn fit_similarity_centroids(sample: &[&CentroidMatch]) -> Option<Self> {
-        if sample.len() < 2 {
-            return None;
-        }
-
-        let n = sample.len() as f64;
-
-        // -------------------------------------------------
-        // 1. Centroids
-        // -------------------------------------------------
-        let (mx, my, nx, ny) = sample.iter().fold(
-            (0.0, 0.0, 0.0, 0.0),
-            |acc,
-             CentroidMatch {
-                 centroid_a,
-                 centroid_b,
-             }| {
-                (
-                    acc.0 + centroid_a.position.x,
-                    acc.1 + centroid_a.position.y,
-                    acc.2 + centroid_b.position.x,
-                    acc.3 + centroid_b.position.y,
-                )
-            },
-        );
-
-        let mx = mx / n;
-        let my = my / n;
-        let nx = nx / n;
-        let ny = ny / n;
-
-        // -------------------------------------------------
-        // 2. Compute cross-covariance
-        // -------------------------------------------------
-        let mut sxx = 0.0;
-        let mut sxy = 0.0;
-        let mut syx = 0.0;
-        let mut syy = 0.0;
-        let mut denom = 0.0;
-
-        for CentroidMatch {
-            centroid_a,
-            centroid_b,
-        } in sample
-        {
-            let ax = centroid_a.position.x - mx;
-            let ay = centroid_a.position.y - my;
-            let bx = centroid_b.position.x - nx;
-            let by = centroid_b.position.y - ny;
-
-            sxx += ax * bx;
-            sxy += ax * by;
-            syx += ay * bx;
-            syy += ay * by;
-
-            denom += ax * ax + ay * ay;
-        }
-
-        if denom < 1e-12 {
-            return None; // degenerate
-        }
-
-        // -------------------------------------------------
-        // 3. Rotation
-        // -------------------------------------------------
-        let theta = (sxy - syx).atan2(sxx + syy);
-        let cos_t = theta.cos();
-        let sin_t = theta.sin();
-
-        // -------------------------------------------------
-        // 4. Scale
-        // -------------------------------------------------
-        let scale = ((sxx + syy).hypot(sxy - syx)) / denom;
-
-        if !scale.is_finite() || scale <= 0.0 {
-            return None;
-        }
-
-        // -------------------------------------------------
-        // 5. Translation
-        // -------------------------------------------------
-        let tx = nx - scale * (cos_t * mx - sin_t * my);
-        let ty = ny - scale * (sin_t * mx + cos_t * my);
-
-        Some(Transform {
-            scale,
-            cos_t,
-            sin_t,
-            translate_x: tx,
-            translate_y: ty,
         })
     }
 }

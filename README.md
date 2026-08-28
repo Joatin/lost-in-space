@@ -24,7 +24,8 @@ solved against index-g12 in 394ms
 - **Blind solving.** Recovers position, orientation, plate scale and parity from
   the star pattern alone.
 - **Relative solving.** Matches frames against each other, for stacking, without
-  reference to the sky.
+  reference to the sky — including across a meridian flip, or between different
+  nights and different optics.
 - **Optical distortion.** Fits and reports a polynomial lens model, and hands it
   back so it can be applied to other data from the same optics.
 - **Star detection and photometry.** Profile fitting across all colours of a
