@@ -58,6 +58,10 @@ name = "analyse_residuals"
 required-features = ["fits"]
 
 [[example]]
+name = "phases"
+required-features = ["fits"]
+
+[[example]]
 name = "simulate_and_solve"
 
 [[test]]

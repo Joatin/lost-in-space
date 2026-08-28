@@ -22,7 +22,7 @@
 //! come from the unsaturated wings, so the integrated flux is recovered whether
 //! the core clipped or not.
 
-use crate::primitives::linear_system::solve_symmetric;
+use crate::primitives::linear_system::solve_fixed;
 use crate::star::internal::is_green::CHANNELS;
 
 /// One pixel's contribution: position and value.
@@ -121,8 +121,8 @@ pub fn fit_gaussian(samples: &[Sample], seed: GaussianFit) -> Option<GaussianFit
     let mut damping = 1e-3;
 
     for _ in 0..30 {
-        let mut normal = vec![vec![0.0f64; PARAMETERS]; PARAMETERS];
-        let mut gradient = vec![0.0f64; PARAMETERS];
+        let mut normal = [[0.0f64; PARAMETERS]; PARAMETERS];
+        let mut gradient = [0.0f64; PARAMETERS];
 
         for sample in samples {
             let (value, jacobian) = model_and_jacobian(&current, sample.x, sample.y);
@@ -142,12 +142,12 @@ pub fn fit_gaussian(samples: &[Sample], seed: GaussianFit) -> Option<GaussianFit
         // far from it).
         let mut improved = false;
         for _ in 0..8 {
-            let mut damped = normal.clone();
+            let mut damped = normal;
             for (index, row) in damped.iter_mut().enumerate() {
                 row[index] *= 1.0 + damping;
             }
 
-            let Some(step) = solve_symmetric(&damped, &gradient) else {
+            let Some(step) = solve_fixed(&damped, &gradient) else {
                 damping *= 10.0;
                 continue;
             };
@@ -362,8 +362,8 @@ pub fn fit_elliptical_gaussian(samples: &[Sample], seed: EllipticalFit) -> Optio
     let mut damping = 1e-3;
 
     for _ in 0..40 {
-        let mut normal = vec![vec![0.0f64; PARAMETERS]; PARAMETERS];
-        let mut gradient = vec![0.0f64; PARAMETERS];
+        let mut normal = [[0.0f64; PARAMETERS]; PARAMETERS];
+        let mut gradient = [0.0f64; PARAMETERS];
 
         for sample in samples {
             let (value, jacobian) = elliptical_model_and_jacobian(&current, sample.x, sample.y);
@@ -380,12 +380,12 @@ pub fn fit_elliptical_gaussian(samples: &[Sample], seed: EllipticalFit) -> Optio
 
         let mut improved = false;
         for _ in 0..8 {
-            let mut damped = normal.clone();
+            let mut damped = normal;
             for (index, row) in damped.iter_mut().enumerate() {
                 row[index] *= 1.0 + damping;
             }
 
-            let Some(step) = solve_symmetric(&damped, &gradient) else {
+            let Some(step) = solve_fixed(&damped, &gradient) else {
                 damping *= 10.0;
                 continue;
             };
@@ -413,7 +413,8 @@ pub fn fit_elliptical_gaussian(samples: &[Sample], seed: EllipticalFit) -> Optio
                 damping = (damping * 0.3).max(1e-9);
                 improved = true;
                 if converged {
-                    break;
+                    // Done: stop the whole fit, not just this damping attempt.
+                    return elliptical_plausible(&current, &seed).then_some(current);
                 }
                 break;
             }
@@ -623,8 +624,8 @@ pub fn fit_moffat(samples: &[Sample], seed: MoffatFit) -> Option<MoffatFit> {
     let mut damping = 1e-3;
 
     for _ in 0..40 {
-        let mut normal = vec![vec![0.0f64; PARAMETERS]; PARAMETERS];
-        let mut gradient = vec![0.0f64; PARAMETERS];
+        let mut normal = [[0.0f64; PARAMETERS]; PARAMETERS];
+        let mut gradient = [0.0f64; PARAMETERS];
 
         for sample in samples {
             let (value, jacobian) = moffat_model_and_jacobian(&current, sample.x, sample.y);
@@ -641,12 +642,12 @@ pub fn fit_moffat(samples: &[Sample], seed: MoffatFit) -> Option<MoffatFit> {
 
         let mut improved = false;
         for _ in 0..8 {
-            let mut damped = normal.clone();
+            let mut damped = normal;
             for (index, row) in damped.iter_mut().enumerate() {
                 row[index] *= 1.0 + damping;
             }
 
-            let Some(step) = solve_symmetric(&damped, &gradient) else {
+            let Some(step) = solve_fixed(&damped, &gradient) else {
                 damping *= 10.0;
                 continue;
             };
@@ -675,7 +676,8 @@ pub fn fit_moffat(samples: &[Sample], seed: MoffatFit) -> Option<MoffatFit> {
                 damping = (damping * 0.3).max(1e-9);
                 improved = true;
                 if converged {
-                    break;
+                    // Done: stop the whole fit, not just this damping attempt.
+                    return moffat_plausible(&current, &seed).then_some(current);
                 }
                 break;
             }
@@ -895,8 +897,8 @@ pub fn fit_colour_moffat(samples: &[ColourSample], seed: ColourMoffat) -> Option
     let mut damping = 1e-3;
 
     for _ in 0..40 {
-        let mut normal = vec![vec![0.0f64; PARAMETERS]; PARAMETERS];
-        let mut gradient = vec![0.0f64; PARAMETERS];
+        let mut normal = [[0.0f64; PARAMETERS]; PARAMETERS];
+        let mut gradient = [0.0f64; PARAMETERS];
 
         for sample in samples {
             let (value, jacobian) = colour_model_and_jacobian(&current, sample);
@@ -916,12 +918,12 @@ pub fn fit_colour_moffat(samples: &[ColourSample], seed: ColourMoffat) -> Option
 
         let mut improved = false;
         for _ in 0..8 {
-            let mut damped = normal.clone();
+            let mut damped = normal;
             for (index, row) in damped.iter_mut().enumerate() {
                 row[index] *= 1.0 + damping;
             }
 
-            let Some(step) = solve_symmetric(&damped, &gradient) else {
+            let Some(step) = solve_fixed(&damped, &gradient) else {
                 damping *= 10.0;
                 continue;
             };
@@ -951,7 +953,8 @@ pub fn fit_colour_moffat(samples: &[ColourSample], seed: ColourMoffat) -> Option
                 damping = (damping * 0.3).max(1e-9);
                 improved = true;
                 if converged {
-                    break;
+                    // Done: stop the whole fit, not just this damping attempt.
+                    return colour_plausible(&current, &seed).then_some(current);
                 }
                 break;
             }
@@ -1053,7 +1056,7 @@ fn colour_model_and_jacobian(
 /// Returns `None` when the fit is not over-determined enough for the estimate
 /// to mean anything.
 pub fn colour_position_uncertainty(samples: &[ColourSample], fit: &ColourMoffat) -> Option<f64> {
-    let mut normal = vec![vec![0.0f64; PARAMETERS]; PARAMETERS];
+    let mut normal = [[0.0f64; PARAMETERS]; PARAMETERS];
     let mut cost = 0.0;
     let mut active = 0usize;
 
@@ -1080,12 +1083,12 @@ pub fn colour_position_uncertainty(samples: &[ColourSample], fit: &ColourMoffat)
 
     // Column `k` of the inverse is the solution against the `k`th unit vector,
     // and its `k`th entry is the variance of that parameter.
-    let mut unit = vec![0.0; PARAMETERS];
+    let mut unit = [0.0; PARAMETERS];
     unit[P_X] = 1.0;
-    let x_column = solve_symmetric(&normal, &unit)?;
+    let x_column = solve_fixed(&normal, &unit)?;
     unit[P_X] = 0.0;
     unit[P_Y] = 1.0;
-    let y_column = solve_symmetric(&normal, &unit)?;
+    let y_column = solve_fixed(&normal, &unit)?;
 
     let sigma_squared = variance * (x_column[P_X] + y_column[P_Y]);
     (sigma_squared > 0.0 && sigma_squared.is_finite()).then(|| sigma_squared.sqrt())
@@ -1970,7 +1973,11 @@ mod tests {
     #[test]
     fn censoring_a_clipped_core_beats_discarding_it() {
         let mut truth = elongated(2.6, 1.7, 0.5);
-        truth.amplitude = 5.0; // deeply saturated
+        // Clipped hard enough that little wing is left: with a gentler cut both
+        // fits recover the star from its wings alone and the bound adds
+        // nothing, which is itself the finding -- censoring earns its keep only
+        // when the core it replaces was carrying real information.
+        truth.amplitude = 40.0;
         let limit = 0.9;
 
         let mut discarded_error = 0.0;

@@ -43,13 +43,16 @@ pub fn list_detected_stars_bayer<T: IsGreen + Send + Sync>(
             // brightest in the frame -- exactly the ones an index is built
             // from. Its position comes from the unsaturated wings instead of
             // being thrown away; see `green_centroid`.
-            let signal = value - bg_map.at(x, y);
+            // One interpolation for both, since the map is sampled here for
+            // every pixel of the frame.
+            let background = bg_map.sample(x, y);
+            let signal = value - background.bg;
 
             if signal <= 0.0 {
                 return None;
             }
 
-            let snr = signal / bg_map.sigma_at(x, y).max(1e-6);
+            let snr = signal / background.sigma.max(1e-6);
             if snr < DETECT_SIGMA {
                 return None;
             }

@@ -38,15 +38,37 @@ pub const MAX_ORDER: usize = 4;
 /// Number of terms with `2 <= p + q <= MAX_ORDER`.
 pub const MAX_TERMS: usize = 12;
 
+/// Every `(p, q)` exponent pair up to [`MAX_ORDER`], lowest degree first.
+///
+/// A lower order is a prefix of this, which is what lets [`basis`] hand back a
+/// slice of it rather than building a list. That matters more than it looks:
+/// `offset` is called for every catalogue star of every hypothesis, and again
+/// for each step of the inverse iteration, so allocating there ran into
+/// millions of allocations per solve.
+const EXPONENTS: [(u32, u32); MAX_TERMS] = [
+    (2, 0),
+    (1, 1),
+    (0, 2),
+    (3, 0),
+    (2, 1),
+    (1, 2),
+    (0, 3),
+    (4, 0),
+    (3, 1),
+    (2, 2),
+    (1, 3),
+    (0, 4),
+];
+
 /// The `(p, q)` exponent pairs for a given order, lowest degree first.
-fn basis(order: usize) -> Vec<(u32, u32)> {
-    let mut terms = Vec::new();
-    for degree in 2..=order.min(MAX_ORDER) {
-        for p in (0..=degree).rev() {
-            terms.push((p as u32, (degree - p) as u32));
-        }
-    }
-    terms
+fn basis(order: usize) -> &'static [(u32, u32)] {
+    let terms = match order.min(MAX_ORDER) {
+        0 | 1 => 0,
+        2 => 3,
+        3 => 7,
+        _ => MAX_TERMS,
+    };
+    &EXPONENTS[..terms]
 }
 
 /// A polynomial distortion model.
@@ -92,9 +114,9 @@ impl Distortion {
     /// exponents refer to `(x - reference_x) / scale` and likewise for `y`.
     pub fn coefficients(&self) -> Vec<((u32, u32), f64, f64)> {
         basis(self.order())
-            .into_iter()
+            .iter()
             .enumerate()
-            .map(|(index, exponents)| (exponents, self.x[index], self.y[index]))
+            .map(|(index, exponents)| (*exponents, self.x[index], self.y[index]))
             .collect()
     }
 
@@ -107,6 +129,7 @@ impl Distortion {
     }
 
     /// Fits a model taking measured pixels to where the linear model wants them.
+    ///
     ///
     /// Each sample is `(measured_x, measured_y, target_x, target_y)`. Needs
     /// comfortably more samples than the polynomial has free parameters, or it
@@ -182,8 +205,8 @@ impl Distortion {
 
         let mut offset_x = 0.0;
         let mut offset_y = 0.0;
-        for (slot, (p, q)) in basis(self.order()).into_iter().enumerate() {
-            let term = u.powi(p as i32) * v.powi(q as i32);
+        for (slot, (p, q)) in basis(self.order()).iter().enumerate() {
+            let term = u.powi(*p as i32) * v.powi(*q as i32);
             offset_x += self.x[slot] * term;
             offset_y += self.y[slot] * term;
         }

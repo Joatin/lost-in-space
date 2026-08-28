@@ -5,9 +5,22 @@ use image::{ImageBuffer, Luma};
 use medians::Medianf64;
 use rayon::iter::{IntoParallelIterator, ParallelIterator};
 
+/// The sky level and its noise, measured on a coarse grid of tiles and
+/// interpolated between them.
+///
+/// Only the tiles are kept. Evaluating the interpolation into two
+/// full-resolution images was the obvious implementation and a costly one: on a
+/// 33-megapixel frame that is half a gigabyte of `f64` to allocate, fill, and
+/// read back once. The interpolation is a handful of multiplies over a grid
+/// small enough to stay in cache, so doing it at each access costs no more
+/// arithmetic than filling the images did, and none of the memory traffic.
 pub struct BackgroundMap {
-    background_image: ImageBuffer<Luma<f64>, Vec<f64>>,
-    sigma_image: ImageBuffer<Luma<f64>, Vec<f64>>,
+    tiles: Vec<BackgroundTile>,
+    tiles_x: u32,
+    tiles_y: u32,
+    /// One over the tile size, so locating a pixel's tile is a multiply rather
+    /// than a divide -- this runs once per pixel of the frame.
+    inverse_tile_size: f64,
 }
 
 impl BackgroundMap {
@@ -63,78 +76,60 @@ impl BackgroundMap {
             })
             .collect::<Vec<BackgroundTile>>();
 
-        let mut background_image: ImageBuffer<Luma<f64>, Vec<_>> = ImageBuffer::new(width, height);
-        let mut sigma_image: ImageBuffer<Luma<f64>, Vec<_>> = ImageBuffer::new(width, height);
-
-        background_image
-            .par_enumerate_pixels_mut()
-            .for_each(|(x, y, pixel)| {
-                let tile = Self::background_at(x, y, tile_size, tiles_x, tiles_y, &tiles);
-                pixel[0] = tile.bg;
-            });
-
-        sigma_image
-            .par_enumerate_pixels_mut()
-            .for_each(|(x, y, pixel)| {
-                let tile = Self::background_at(x, y, tile_size, tiles_x, tiles_y, &tiles);
-                pixel[0] = tile.sigma;
-            });
-
         Self {
-            background_image,
-            sigma_image,
+            tiles,
+            tiles_x,
+            tiles_y,
+            inverse_tile_size: 1.0 / f64::from(tile_size),
         }
     }
 
-    fn background_at(
-        x: u32,
-        y: u32,
-        tile_size: u32,
-        tiles_x: u32,
-        tiles_y: u32,
-        tiles: &[BackgroundTile],
-    ) -> BackgroundTile {
-        let fx = x as f64 / tile_size as f64;
-        let fy = y as f64 / tile_size as f64;
+    /// The background and its noise at a pixel, bilinearly interpolated.
+    ///
+    /// Returning both together matters: the detection loop wants both at every
+    /// pixel, and asking for them separately would interpolate twice.
+    #[inline]
+    pub fn sample(&self, x: u32, y: u32) -> BackgroundTile {
+        let fx = f64::from(x) * self.inverse_tile_size;
+        let fy = f64::from(y) * self.inverse_tile_size;
 
-        let tx = fx.floor() as isize;
-        let ty = fy.floor() as isize;
+        // Coordinates are never negative, so truncation is the floor.
+        let tx = fx as isize;
+        let ty = fy as isize;
 
         let dx = fx - tx as f64;
         let dy = fy - ty as f64;
 
-        let clamp = |v: isize, max| v.max(0).min(max - 1);
+        let clamp = |v: isize, max: u32| v.max(0).min(max as isize - 1) as u32;
 
-        let x0 = clamp(tx, tiles_x as isize) as u32;
-        let y0 = clamp(ty, tiles_y as isize) as u32;
-        let x1 = clamp(tx + 1, tiles_x as isize) as u32;
-        let y1 = clamp(ty + 1, tiles_y as isize) as u32;
+        let x0 = clamp(tx, self.tiles_x);
+        let y0 = clamp(ty, self.tiles_y);
+        let x1 = clamp(tx + 1, self.tiles_x);
+        let y1 = clamp(ty + 1, self.tiles_y);
 
-        let t00 = tiles[(y0 * tiles_x + x0) as usize];
-        let t10 = tiles[(y0 * tiles_x + x1) as usize];
-        let t01 = tiles[(y1 * tiles_x + x0) as usize];
-        let t11 = tiles[(y1 * tiles_x + x1) as usize];
+        let tile = |x: u32, y: u32| self.tiles[(y * self.tiles_x + x) as usize];
+        let (t00, t10) = (tile(x0, y0), tile(x1, y0));
+        let (t01, t11) = (tile(x0, y1), tile(x1, y1));
 
-        let lerp = |a, b, w| a * (1.0 - w) + b * w;
-
-        let bg0 = lerp(t00.bg, t10.bg, dx);
-        let bg1 = lerp(t01.bg, t11.bg, dx);
-        let sigma0 = lerp(t00.sigma, t10.sigma, dx);
-        let sigma1 = lerp(t01.sigma, t11.sigma, dx);
+        let lerp = |a: f64, b: f64, w: f64| a * (1.0 - w) + b * w;
 
         BackgroundTile {
-            bg: lerp(bg0, bg1, dy),
-            sigma: lerp(sigma0, sigma1, dy),
+            bg: lerp(lerp(t00.bg, t10.bg, dx), lerp(t01.bg, t11.bg, dx), dy),
+            sigma: lerp(
+                lerp(t00.sigma, t10.sigma, dx),
+                lerp(t01.sigma, t11.sigma, dx),
+                dy,
+            ),
         }
     }
 
     #[inline]
     pub fn at(&self, x: u32, y: u32) -> f64 {
-        self.background_image.get_pixel(x, y)[0]
+        self.sample(x, y).bg
     }
 
     #[inline]
     pub fn sigma_at(&self, x: u32, y: u32) -> f64 {
-        self.sigma_image.get_pixel(x, y)[0]
+        self.sample(x, y).sigma
     }
 }
