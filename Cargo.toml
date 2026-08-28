@@ -5,3 +5,14 @@ members = [
     "cli",
     "index-builder"
 ]
+
+# Tests do a great deal of floating-point work -- profile fits, least squares,
+# whole-sky index builds -- and unoptimised that runs tens of times slower,
+# which turns a few minutes of CI into an hour. Optimising the test profile
+# keeps debug assertions and overflow checks while making the numerics usable.
+[profile.test]
+opt-level = 2
+
+[profile.dev.package."*"]
+opt-level = 2
+
