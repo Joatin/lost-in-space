@@ -25,7 +25,7 @@ use bytemuck::{Pod, Zeroable};
 use super::code::{CODE_MIN, CODE_SPAN};
 
 /// Bumped whenever the layout below changes incompatibly.
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 2;
 
 pub const STAR_MAGIC: [u8; 8] = *b"LIS-STAR";
 pub const QUAD_MAGIC: [u8; 8] = *b"LIS-QUAD";
@@ -143,18 +143,34 @@ pub struct Star {
     pub xyz: [f64; 3],
     /// Gaia G magnitude.
     pub mag: f32,
-    /// Kept zero, so the record is 32 bytes and its `f64`s stay aligned when
-    /// the file is mapped into memory.
-    pub padding: u32,
+    /// Gaia `BP - RP` colour, or `NaN` where the catalogue had none.
+    ///
+    /// This word was padding: the record needs 32 bytes for its `f64`s to stay
+    /// aligned when the file is mapped, and four of them were spare. Colour
+    /// therefore costs nothing at all -- a G<16 table is the same 2.5 GB with
+    /// it as without.
+    ///
+    /// Read it through [`crate::index::StarTable::colour`], which turns the
+    /// `NaN` into a `None` rather than letting it leak into arithmetic.
+    pub colour: f32,
 }
 
 impl Star {
-    /// A star at a direction, with a magnitude.
+    /// A star at a direction, with a magnitude and no colour.
     pub fn new(xyz: [f64; 3], mag: f32) -> Self {
         Self {
             xyz,
             mag,
-            padding: 0,
+            colour: f32::NAN,
+        }
+    }
+
+    /// A star with a `BP - RP` colour, where the catalogue had one.
+    pub fn with_colour(xyz: [f64; 3], mag: f32, colour: Option<f32>) -> Self {
+        Self {
+            xyz,
+            mag,
+            colour: colour.unwrap_or(f32::NAN),
         }
     }
 }

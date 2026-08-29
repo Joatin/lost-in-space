@@ -133,6 +133,26 @@ fn main() -> lost_in_space::Result<()> {
     );
     println!("  roll          {:.3} deg", solution.roll_degrees);
     println!("  mirrored      {}", solution.mirrored);
+
+    // Colour comes from the index, so it is here for every matched star.
+    let coloured: Vec<f32> = solution
+        .matched
+        .iter()
+        .filter_map(|star| star.colour)
+        .collect();
+    if !coloured.is_empty() {
+        let mean = coloured.iter().sum::<f32>() / coloured.len() as f32;
+        let bluest = coloured.iter().cloned().fold(f32::INFINITY, f32::min);
+        let reddest = coloured.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
+        println!(
+            "  colour        {} of {} matched carry BP-RP; mean {:.2}, {:.2} to {:.2}",
+            coloured.len(),
+            solution.matched.len(),
+            mean,
+            bluest,
+            reddest
+        );
+    }
     println!(
         "  matched       {} stars ({:.2} expected by chance)",
         solution.matched_stars, solution.expected_by_chance

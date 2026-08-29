@@ -120,9 +120,12 @@ photometry bands:
 | `pmra`, `pmdec` | proper motion, propagated to `--epoch` |
 | `phot_bp_mean_mag`, `phot_rp_mean_mag` | colour |
 
-The index itself stores position and G magnitude only, so BP and RP are not
-available at solve time. They are there for code that reads a catalogue
-directly, through
+The index stores position, G magnitude and the `BP - RP` colour — the last in
+four bytes the star record already spent on alignment, so it is free. A solve
+returns it on every matched star.
+
+The individual BP and RP magnitudes are not kept, only their difference. For
+those, read a catalogue chunk directly through
 [`read_gaia_csv`](https://docs.rs/lost-in-space/latest/lost_in_space/catalog/fn.read_gaia_csv.html):
 
 ```rust

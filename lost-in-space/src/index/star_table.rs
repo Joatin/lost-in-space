@@ -139,7 +139,16 @@ pub fn write_star_table(
         .map(|raw| {
             let xyz = position_at_epoch(&raw, years);
             let cell = layer.hash_vec(xyz);
-            (cell, raw.mag, Star::new(xyz, raw.mag), raw.id)
+            let colour = match (raw.bp_mag, raw.rp_mag) {
+                (Some(bp), Some(rp)) => Some(bp - rp),
+                _ => None,
+            };
+            (
+                cell,
+                raw.mag,
+                Star::with_colour(xyz, raw.mag, colour),
+                raw.id,
+            )
         })
         .collect();
 
@@ -288,6 +297,21 @@ impl StarTable {
         bytemuck::cast_slice(&self.map[self.offsets_at..self.offsets_end])
     }
 
+    /// The Gaia source identifier of the star at `index`.
+    pub fn id(&self, index: usize) -> Option<u64> {
+        self.ids().get(index).copied()
+    }
+
+    /// The `BP - RP` colour of the star at `index`.
+    ///
+    /// `None` where Gaia had no usable spectrum for it, which is a little over
+    /// half a percent of stars at the G<16 cut. Small and negative is a hot
+    /// blue star, large and positive a cool red one.
+    pub fn colour(&self, index: usize) -> Option<f32> {
+        let colour = self.stars().get(index)?.colour;
+        colour.is_finite().then_some(colour)
+    }
+
     /// Every star, ordered by HEALPix cell so a cone is a contiguous slice.
     pub fn stars(&self) -> &[Star] {
         bytemuck::cast_slice(&self.map[self.stars_at..self.ids_at])
@@ -411,6 +435,7 @@ mod tests {
     use rand::Rng;
     use rand::SeedableRng;
     use rand::rngs::StdRng;
+    use tempfile::tempdir;
 
     fn random_stars(count: usize, seed: u64) -> Vec<RawStar> {
         let mut rng = StdRng::seed_from_u64(seed);
@@ -681,5 +706,73 @@ mod tests {
 
         let table = StarTable::open(&path).unwrap();
         assert!(matches!(table.verify(), Err(Error::IndexChecksumMismatch)));
+    }
+
+    fn raw(id: u64, ra: f64, dec: f64, bp: Option<f32>, rp: Option<f32>) -> RawStar {
+        RawStar {
+            id,
+            ra_deg: ra,
+            dec_deg: dec,
+            mag: 10.0,
+            pm_ra_cos_dec: 0.0,
+            pm_dec: 0.0,
+            bp_mag: bp,
+            rp_mag: rp,
+        }
+    }
+
+    /// Colour rides in the four bytes the record already spent on alignment, so
+    /// carrying it must not make the table any larger.
+    #[test]
+    fn colour_costs_no_space() {
+        assert_eq!(size_of::<Star>(), 32);
+    }
+
+    #[test]
+    fn colour_survives_a_round_trip_through_the_table() {
+        let directory = tempdir().expect("temp dir");
+        let path = directory.path().join("stars.lis");
+
+        let stars = vec![
+            raw(1, 10.0, 5.0, Some(2.47), Some(2.13)),
+            raw(2, 10.1, 5.1, None, None),
+            raw(3, 10.2, 5.2, Some(0.5), Some(1.9)),
+            // One magnitude without the other is not a colour.
+            raw(4, 10.3, 5.3, Some(1.0), None),
+        ];
+        write_star_table(stars, StarTableOptions::default(), &path).expect("table writes");
+
+        let table = StarTable::open(&path).expect("table opens");
+        table.verify().expect("checksums match");
+        assert_eq!(table.len(), 4);
+
+        let by_id: std::collections::HashMap<u64, Option<f32>> = (0..table.len())
+            .map(|index| (table.id(index).expect("id"), table.colour(index)))
+            .collect();
+
+        let colour = by_id[&1].expect("star 1 has a colour");
+        assert!((colour - 0.34).abs() < 1e-5, "colour was {colour}");
+        assert_eq!(by_id[&2], None, "no photometry is no colour");
+        let colour = by_id[&3].expect("star 3 has a colour");
+        assert!((colour + 1.4).abs() < 1e-5, "a blue star reads negative");
+        assert_eq!(by_id[&4], None, "half a colour is not a colour");
+    }
+
+    /// A missing colour must not read back as zero, which is an ordinary
+    /// `BP - RP` and would be believed.
+    #[test]
+    fn a_missing_colour_is_not_zero() {
+        let directory = tempdir().expect("temp dir");
+        let path = directory.path().join("stars.lis");
+        write_star_table(
+            vec![raw(1, 0.0, 0.0, None, None)],
+            StarTableOptions::default(),
+            &path,
+        )
+        .expect("table writes");
+
+        let table = StarTable::open(&path).expect("table opens");
+        assert_eq!(table.colour(0), None);
+        assert!(table.stars()[0].colour.is_nan(), "the stored word is NaN");
     }
 }

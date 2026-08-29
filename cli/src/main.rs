@@ -191,9 +191,19 @@ fn installed_indexes(store: &Path) -> Vec<(PathBuf, SkyIndex)> {
     }
     candidates.sort();
 
+    // An index that will not open is worth a word. Silently skipping it means
+    // a store full of indexes from an older format reports "no indexes found",
+    // which sends the reader looking for the wrong problem entirely.
     candidates
         .into_iter()
-        .filter_map(|path| SkyIndex::open(&path).ok().map(|index| (path, index)))
+        .filter_map(|path| match SkyIndex::open(&path) {
+            Ok(index) => Some((path, index)),
+            Err(error) => {
+                let name = path.file_name().unwrap_or(path.as_os_str());
+                eprintln!("skipping {}: {error}", name.to_string_lossy());
+                None
+            }
+        })
         .collect()
 }
 

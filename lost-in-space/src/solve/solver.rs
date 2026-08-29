@@ -154,6 +154,33 @@ impl Default for SolveOptions {
     }
 }
 
+/// A catalogue star the solution puts on top of a detected one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MatchedStar {
+    /// Gaia source identifier.
+    pub id: u64,
+    /// Where the star was measured in the frame, in pixels.
+    pub pixel: [f64; 2],
+    /// Where the solution says it should be, in pixels.
+    ///
+    /// The gap between this and `pixel` is the star's own contribution to the
+    /// residual.
+    pub predicted: [f64; 2],
+    /// The catalogue direction, as a unit vector.
+    pub direction: Vec3,
+    /// Gaia G magnitude.
+    pub magnitude: f32,
+    /// Gaia `BP - RP` colour, where the catalogue had one.
+    pub colour: Option<f32>,
+}
+
+impl MatchedStar {
+    /// How far the star sits from where the solution puts it, in pixels.
+    pub fn offset_pixels(&self) -> f64 {
+        (self.pixel[0] - self.predicted[0]).hypot(self.pixel[1] - self.predicted[1])
+    }
+}
+
 /// Where an image sits on the sky.
 #[derive(Debug, Clone)]
 pub struct Solution {
@@ -204,6 +231,13 @@ pub struct Solution {
     ///
     /// The number to judge a solution by, measured over `fitted_stars`.
     pub rms_arcsec: f64,
+    /// Every catalogue star the solution landed on a detection, with its
+    /// magnitude and colour.
+    ///
+    /// Gathered once for the accepted solution rather than for each of the
+    /// thousands of hypotheses a blind solve tests, so it costs one extra pass
+    /// over the field and nothing in the search.
+    pub matched: Vec<MatchedStar>,
     /// Index layer the winning quad came from.
     pub layer_depth: u8,
     /// How many of the frame's quads were looked up before one matched.
@@ -466,6 +500,54 @@ impl Evaluation {
             && self.pairs.len() as f64
                 >= options.min_significance * self.expected_by_chance.max(0.5)
     }
+}
+
+/// Collects the catalogue stars a finished solution lands on a detection.
+///
+/// Deliberately separate from [`evaluate`], which runs for every hypothesis a
+/// blind solve considers and must stay as lean as it can. This runs once, for
+/// the answer, so it can afford to carry the identifier, magnitude and colour
+/// that a caller actually wants.
+fn gather_matched(
+    index: &SkyIndex,
+    wcs: &Wcs,
+    tree: &ImmutableKdTree<f64, 2>,
+    pixels: &[[f64; 2]],
+    width: f64,
+    height: f64,
+    match_radius: f64,
+) -> Vec<MatchedStar> {
+    let centre = wcs.pixel_to_sky(width / 2.0, height / 2.0);
+    let radius = wcs.field_radius(width, height);
+    let radius_squared = match_radius.powi(2);
+    let stars = index.stars();
+
+    let mut matched = Vec::new();
+    stars.visit_within(centre, radius, |position, star| {
+        let position = position as usize;
+        let Some((x, y)) = wcs.sky_to_pixel(star.xyz) else {
+            return true;
+        };
+        if x < 0.0 || y < 0.0 || x >= width || y >= height {
+            return true;
+        }
+
+        let nearest = tree.nearest_one::<SquaredEuclidean>(&[x, y]);
+        if nearest.distance <= radius_squared {
+            let pixel = pixels[nearest.item as usize];
+            matched.push(MatchedStar {
+                id: stars.id(position).unwrap_or(0),
+                pixel,
+                predicted: [x, y],
+                direction: star.xyz,
+                magnitude: star.mag,
+                colour: stars.colour(position),
+            });
+        }
+        true
+    });
+
+    matched
 }
 
 /// Projects every catalogue star in the implied field and counts the hits.
@@ -790,6 +872,16 @@ fn finalise(
         .collect();
     let rms = (residuals.iter().map(|r| r * r).sum::<f64>() / residuals.len().max(1) as f64).sqrt();
 
+    let matched = gather_matched(
+        index,
+        &wcs,
+        tree,
+        pixels,
+        width,
+        height,
+        options.match_radius_pixels,
+    );
+
     let scale = wcs.pixel_scale();
     let distortion = wcs.distortion().copied();
     let distortion_peak_pixels = distortion
@@ -810,6 +902,7 @@ fn finalise(
         field_width_degrees: (scale * width).to_degrees(),
         field_height_degrees: (scale * height).to_degrees(),
         matched_stars: matches.pairs.len(),
+        matched,
         expected_by_chance: matches.expected_by_chance,
         rms_arcsec: rms.to_degrees() * 3600.0,
         fitted_stars: measured.len(),

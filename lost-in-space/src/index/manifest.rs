@@ -10,8 +10,13 @@
 /// Overridable so a fork, a mirror, or a local file server can be used instead:
 /// set `LOST_IN_SPACE_INDEX_URL` to a base that the archive names below hang
 /// off.
+/// Where published indexes are fetched from.
+///
+/// Tagged by index format rather than by crate version: the tag has to move
+/// whenever the format does, or `index fetch` hands back an archive this build
+/// refuses to open.
 pub const DEFAULT_BASE_URL: &str =
-    "https://github.com/Joatin/lost-in-space/releases/download/indexes-v1";
+    "https://github.com/Joatin/lost-in-space/releases/download/indexes-v2";
 
 /// One published index.
 #[derive(Debug, Clone, Copy, PartialEq)]

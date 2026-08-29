@@ -43,8 +43,9 @@ solved against index-g12 in 259ms
 - **Star detection and photometry.** Profile fitting across all colours of a
   Bayer mosaic, with saturated cores handled rather than discarded. Monochrome
   sensors and ordinary images work too.
-- **Catalogue access.** Reads Gaia catalogue chunks directly, including BP and
-  RP photometry for colour.
+- **Colour.** Each matched star comes back with its Gaia `BP - RP`, carried in
+  the index at no cost in size. Catalogue chunks can also be read directly, for
+  the individual BP and RP magnitudes.
 - Pure Rust, parallel via [`rayon`](https://crates.io/crates/rayon), no runtime
   dependencies beyond the index files.
 
@@ -152,10 +153,22 @@ lost-in-space solve frame.fit --embed out.fit # a copy carrying its own WCS
 For anything already decoded — a PNG or TIFF export — use
 `detect_stars_from_image`.
 
-### Reading the catalogue
+### Colour, and reading the catalogue
 
-The index stores position and G magnitude, which is all solving needs. Anything
-wanting more — colour, in particular — reads the catalogue chunks directly:
+The index carries each star's `BP - RP` colour, so a solve hands it back for
+every matched star:
+
+```rust
+for star in &solution.matched {
+    println!("{} at {:?}, G {:.2}, BP-RP {:?}", star.id, star.pixel, star.magnitude, star.colour);
+}
+```
+
+Colour rides in four bytes the star record already spent on alignment, so it
+costs nothing: a G<16 table is the same size with it as without.
+
+For anything the index does not keep — the individual BP and RP magnitudes,
+proper motions — read the catalogue chunks directly:
 
 ```rust
 use lost_in_space::catalog::read_gaia_csv;
@@ -196,7 +209,7 @@ collecting enough coincidences to look convincing.
 
 ## Status
 
-Blind and relative solving both work and are covered by 210 tests, including
+Blind and relative solving both work and are covered by 213 tests, including
 end-to-end solves of real frames and simulated ones across a range of field
 sizes, mirrored optics, saturated stars and missing detections.
 
