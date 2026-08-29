@@ -50,6 +50,10 @@ name = "solve_image"
 required-features = ["fits"]
 
 [[example]]
+name = "write_wcs"
+required-features = ["fits"]
+
+[[example]]
 name = "preview_detections"
 required-features = ["fits"]
 
