@@ -56,6 +56,7 @@ Solving needs a sky index — too large to ship in the crate, so it is downloade
 cargo install --path cli
 lost-in-space index fetch g12        # 193 MiB, verified after unpacking
 lost-in-space solve frame.fit        # finds the index automatically
+lost-in-space solve frame.fit --wcs  # and writes frame.wcs beside it
 ```
 
 Which index you need follows from your optics, and **deeper is not better**: an
@@ -93,6 +94,21 @@ println!("{} {}", solution.ra_degrees, solution.dec_degrees);
 let sky = solution.wcs.pixel_to_sky(100.0, 250.0);   // any pixel, any time
 ```
 
+### Writing the solution out
+
+A solution is only useful to the rest of a pipeline once it is written in the
+form everything else reads — FITS WCS keywords:
+
+```rust
+let header = solution.to_fits(stars.image_width, stars.image_height).unwrap();
+header.write_sidecar(Path::new("frame.wcs"))?;   // as astrometry.net does
+for card in header.cards() { /* or inject them yourself */ }
+```
+
+The output is a gnomonic `CRVAL`/`CRPIX`/`CD` solution, with SIP `A`/`B` terms
+when a distortion was fitted, and reads correctly in astropy, DS9, Aladin and
+anything else that speaks WCS. The frame itself is never modified.
+
 `detect_stars_from_fits_image_hdu` handles both Bayer and monochrome frames.
 For anything already decoded -- a PNG or TIFF export -- use
 `detect_stars_from_image`, which needs no FITS support at all; the `fits`
@@ -117,7 +133,7 @@ collecting enough coincidences to look convincing.
 
 ## Status
 
-Blind and relative solving both work and are covered by 154 tests, including
+Blind and relative solving both work and are covered by 189 tests, including
 end-to-end solves of real frames and simulated ones across a range of field
 sizes, mirrored optics, saturated stars and missing detections.
 

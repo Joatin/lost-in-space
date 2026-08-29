@@ -186,6 +186,36 @@ pub struct Solution {
     pub quads_tried: usize,
 }
 
+impl Solution {
+    /// This solution as FITS keywords, with what the solver knows filled in.
+    ///
+    /// `width` and `height` are the frame's, so the header records what the
+    /// solution covers. Returns `None` only for a degenerate WCS.
+    pub fn to_fits(&self, width: u32, height: u32) -> Option<crate::solve::FitsWcs> {
+        let matched = self.matched_stars;
+        let fitted = self.fitted_stars;
+        Some(
+            self.wcs
+                .to_fits()?
+                .with_image_size(width, height)
+                .with_residual_arcsec(self.rms_arcsec)
+                .with_history(format!(
+                    "Solved by lost-in-space {}",
+                    env!("CARGO_PKG_VERSION")
+                ))
+                .with_history(format!(
+                    "{matched} catalogue stars matched, {fitted} fitted, \
+                     {:.3}\" rms",
+                    self.rms_arcsec
+                ))
+                .with_history(format!(
+                    "index layer {}, {} quads tried",
+                    self.layer_depth, self.quads_tried
+                )),
+        )
+    }
+}
+
 /// Solves an image blind against a sky index.
 pub fn solve(
     index: &SkyIndex,

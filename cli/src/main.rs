@@ -36,6 +36,13 @@ enum Command {
         /// How far the plate scale may be out, as a fraction.
         #[arg(long, default_value_t = 0.2)]
         scale_tolerance: f64,
+
+        /// Write the solution as FITS WCS keywords to this path.
+        ///
+        /// Defaults to the image's name with a `.wcs` extension when the flag
+        /// is given without a value. The frame itself is left untouched.
+        #[arg(long, value_name = "PATH", num_args = 0..=1, default_missing_value = "")]
+        wcs: Option<PathBuf>,
     },
 
     /// Show the indexes available and what they cover.
@@ -91,7 +98,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             index,
             scale,
             scale_tolerance,
-        } => solve_image(&image, index.as_deref(), scale, scale_tolerance),
+            wcs,
+        } => solve_image(
+            &image,
+            index.as_deref(),
+            scale,
+            scale_tolerance,
+            wcs.as_deref(),
+        ),
         Command::Index { command } => match command {
             IndexCommand::List { store } => list_indexes(store.as_deref()),
             IndexCommand::Path { store } => {
@@ -324,6 +338,7 @@ fn solve_image(
     index_path: Option<&Path>,
     scale: Option<f64>,
     scale_tolerance: f64,
+    wcs_out: Option<&Path>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let store = index_store(index_path);
     let indexes = installed_indexes(&store);
@@ -396,6 +411,25 @@ fn solve_image(
             Ok(solution) => {
                 println!("solved against {name} in {:.1?}", started.elapsed());
                 report(&solution, header.ra(), header.dec());
+                if let Some(path) = wcs_out {
+                    // An empty path means the flag was given bare: name the
+                    // sidecar after the frame.
+                    let path = if path.as_os_str().is_empty() {
+                        image.with_extension("wcs")
+                    } else {
+                        path.to_path_buf()
+                    };
+                    write_wcs(
+                        &solution,
+                        &detected,
+                        header
+                            .date_observed()
+                            // FITS wants ISO 8601 without a zone marker.
+                            .map(|when| when.format("%Y-%m-%dT%H:%M:%S%.3f").to_string()),
+                        &path,
+                    )?;
+                    println!("  wcs           {}", path.display());
+                }
                 return Ok(());
             }
             Err(_) => println!("  no match in {name}"),
@@ -412,6 +446,23 @@ fn solve_image(
     } else {
         format!("could not solve against any of the {attempted} indexes tried").into()
     })
+}
+
+/// Writes the solution beside the frame, as FITS keywords.
+fn write_wcs(
+    solution: &Solution,
+    detected: &lost_in_space::star::DetectedStars,
+    date_obs: Option<String>,
+    path: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut header = solution
+        .to_fits(detected.image_width, detected.image_height)
+        .ok_or("the solution has no expressible WCS")?;
+    if let Some(date) = date_obs {
+        header = header.with_date_obs(date);
+    }
+    header.write_sidecar(path)?;
+    Ok(())
 }
 
 fn report(solution: &Solution, mount_ra: Option<f64>, mount_dec: Option<f64>) {

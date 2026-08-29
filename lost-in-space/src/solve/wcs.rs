@@ -128,6 +128,24 @@ impl Wcs {
         (a0 * x + a1 * y + a2, b0 * x + b1 * y + b2)
     }
 
+    /// The affine map's coefficients, as `(x_coefficients, y_coefficients)`.
+    ///
+    /// Each is dotted with `(x, y, 1)` to give a tangent-plane coordinate in
+    /// radians.
+    pub fn linear(&self) -> ([f64; 3], [f64; 3]) {
+        (self.x_coefficients, self.y_coefficients)
+    }
+
+    /// The directions the tangent plane's two axes point along, as `(xi, eta)`.
+    ///
+    /// These are an arbitrary orthonormal pair, chosen for numerical comfort
+    /// rather than to mean anything: near the poles they are **not** east and
+    /// north. Anything that needs those has to rotate into them --
+    /// [`Wcs::to_fits`] does.
+    pub fn tangent_basis(&self) -> (Vec3, Vec3) {
+        (self.east, self.north)
+    }
+
     pub fn tangent_point(&self) -> Vec3 {
         self.centre
     }
