@@ -198,7 +198,7 @@ fn main() -> lost_in_space::Result<()> {
         "  best vote: roll {:.2}deg parity {parity} -> peak {peak} votes at shift \
          ({shift_x:.0}, {shift_y:.0}) px, {:.1}x the {mean:.1} expected per bin",
         roll.to_degrees(),
-        *&peak as f64 / mean.max(1e-9),
+        peak as f64 / mean.max(1e-9),
     );
 
     // The vote says the catalogue lines up when shifted by this much, so anchor

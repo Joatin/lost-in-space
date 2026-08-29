@@ -8,6 +8,10 @@ pub enum Error {
     NoImageInFitsFile,
 
     #[cfg(feature = "fits")]
+    #[error("FITS file holds no catalogue table")]
+    NoCatalogTable,
+
+    #[cfg(feature = "fits")]
     #[error("Fits io error: {0:?}")]
     FitsIoError(#[source] Box<dyn std::error::Error + Send + Sync>),
 

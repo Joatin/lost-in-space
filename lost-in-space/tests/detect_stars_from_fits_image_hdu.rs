@@ -40,5 +40,5 @@ pub fn detect_stars_from_fits_image_hdu_should_work() {
         )
         .unwrap();
 
-    assert!(detected_stars.centroids.len() > 0, "No stars detected");
+    assert!(!detected_stars.centroids.is_empty(), "No stars detected");
 }

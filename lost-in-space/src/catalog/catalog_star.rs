@@ -53,12 +53,25 @@ impl From<CatalogStar> for [f64; 2] {
 
 impl From<&CatalogStar> for [f64; 2] {
     fn from(value: &CatalogStar) -> Self {
-        [value.ra_dec.ra.radians(), value.ra_dec.ra.radians()]
+        [value.ra_dec.ra.radians(), value.ra_dec.dec.radians()]
     }
 }
 
 impl From<&&CatalogStar> for [f64; 2] {
     fn from(value: &&CatalogStar) -> Self {
-        [value.ra_dec.ra.radians(), value.ra_dec.ra.radians()]
+        [value.ra_dec.ra.radians(), value.ra_dec.dec.radians()]
+    }
+}
+
+impl CatalogStar {
+    /// This star's direction as a unit vector.
+    ///
+    /// The form to do geometry in: dot and cross products have no special cases
+    /// at the poles and nothing to wrap at right ascension zero, both of which
+    /// are easy to get wrong working in angles.
+    pub fn unit_vector(&self) -> [f64; 3] {
+        let (sin_ra, cos_ra) = self.ra_dec.ra.radians().sin_cos();
+        let (sin_dec, cos_dec) = self.ra_dec.dec.radians().sin_cos();
+        [cos_dec * cos_ra, cos_dec * sin_ra, sin_dec]
     }
 }

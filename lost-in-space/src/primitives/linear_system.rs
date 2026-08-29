@@ -43,8 +43,10 @@ pub(crate) fn solve_symmetric(matrix: &[Vec<f64>], rhs: &[f64]) -> Option<Vec<f6
 
         for row in column + 1..n {
             let factor = a[row][column] / a[column][column];
-            for c in column..n {
-                a[row][c] -= factor * a[column][c];
+            let (upper, lower) = a.split_at_mut(row);
+            let pivot_row = &upper[column];
+            for (target, pivot) in lower[0][column..n].iter_mut().zip(&pivot_row[column..n]) {
+                *target -= factor * pivot;
             }
             b[row] -= factor * b[column];
         }
@@ -100,8 +102,10 @@ pub(crate) fn solve_fixed<const N: usize>(
 
         for row in column + 1..N {
             let factor = a[row][column] / a[column][column];
-            for c in column..N {
-                a[row][c] -= factor * a[column][c];
+            let (upper, lower) = a.split_at_mut(row);
+            let pivot_row = &upper[column];
+            for (target, pivot) in lower[0][column..N].iter_mut().zip(&pivot_row[column..N]) {
+                *target -= factor * pivot;
             }
             b[row] -= factor * b[column];
         }

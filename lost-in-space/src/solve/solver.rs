@@ -465,7 +465,7 @@ fn evaluate(
             pair_uncertainty.push(uncertainty[nearest.item as usize]);
         }
 
-        !(in_frame % CHECKPOINT == 0
+        !(in_frame.is_multiple_of(CHECKPOINT)
             && pairs.len() < MINIMUM_PER_CHECKPOINT * (in_frame / CHECKPOINT))
     });
 

@@ -8,7 +8,15 @@ use std::sync::Arc;
 pub struct StarCatalog {
     name: String,
     stars: Arc<Vec<CatalogStar>>,
-    tree: Arc<ImmutableKdTree<f64, 2>>,
+    /// Indexed by unit vector rather than by angle.
+    ///
+    /// A tree over (right ascension, declination) treats those as flat
+    /// coordinates: it has no idea that right ascension wraps at zero, and it
+    /// treats a degree of it as the same distance everywhere when near the pole
+    /// a degree is almost nothing. Unit vectors have neither problem, and
+    /// straight-line distance between them rises with the angle between them,
+    /// so nearness means the same thing to the tree as it does on the sky.
+    tree: Arc<ImmutableKdTree<f64, 3>>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -24,7 +32,7 @@ impl StarCatalog {
         stars.sort_by(|star1, star2| star1.magnitude.total_cmp(&star2.magnitude));
         let slice = stars
             .iter()
-            .map(|star| [star.ra_dec.ra.radians(), star.ra_dec.dec.radians()])
+            .map(CatalogStar::unit_vector)
             .collect::<Vec<_>>();
         let tree = ImmutableKdTree::new_from_slice(&slice);
         Self {
@@ -49,6 +57,11 @@ impl StarCatalog {
         self.stars.len()
     }
 
+    /// Whether the catalogue holds no stars.
+    pub fn is_empty(&self) -> bool {
+        self.stars.is_empty()
+    }
+
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -58,14 +71,16 @@ impl StarCatalog {
         use fits_io::Fits;
         use fits_io::hdu::BinTableHDU;
 
-        let fits =
-            fits_io::fs::FsFits::open(path).map_err(|e| crate::Error::FitsIoError(e.into()))?;
+        let fits = fits_io::fs::FsFits::open(path).map_err(crate::Error::FitsIoError)?;
 
-        let data_hdu = fits.extension_hdu(0).unwrap();
+        // A Gaia catalogue lives in an extension; a file without one is some
+        // other kind of FITS, and saying so beats panicking on it.
+        let Some(data_hdu) = fits.extension_hdu(0) else {
+            return Err(crate::Error::NoCatalogTable);
+        };
         if let fits_io::hdu::ExtensionHDU::BinTable(data_hdu) = data_hdu {
-            let entries: Vec<GaiaCatalogEntry> = data_hdu
-                .read_rows()
-                .map_err(|e| crate::Error::FitsIoError(e.into()))?;
+            let entries: Vec<GaiaCatalogEntry> =
+                data_hdu.read_rows().map_err(crate::Error::FitsIoError)?;
 
             let mut stars: Vec<CatalogStar> = entries
                 .into_iter()
@@ -86,38 +101,43 @@ impl StarCatalog {
 
             Ok(catalog)
         } else {
-            Err(crate::Error::FitsIoError(
-                "First extension must be a bin table".into(),
-            ))
+            Err(crate::Error::NoCatalogTable)
         }
     }
 
+    /// Every star within `radius` **radians** of a position.
+    ///
+    /// For anything performance-sensitive, prefer the memory-mapped
+    /// [`crate::index::StarTable`], which slices a HEALPix-sorted table instead
+    /// of walking a tree.
     pub fn stars_within(&self, ra_dec: RaDec<f64>, radius: f64) -> Vec<(usize, &CatalogStar)> {
-        let nearest = self.tree.within::<SquaredEuclidean>(
-            &[ra_dec.ra.radians(), ra_dec.dec.radians()],
-            radius.to_radians(),
-        );
-        let stars = nearest
-            .into_iter()
-            .map(|i| (i.item as usize, &self.stars[i.item as usize]))
-            .collect::<Vec<_>>();
+        if radius <= 0.0 {
+            return Vec::new();
+        }
 
-        stars
+        // The straight-line distance between two unit vectors an angle apart:
+        // searching by it is exactly searching by angle, since one rises with
+        // the other.
+        let chord = 2.0 * (radius.min(std::f64::consts::PI) / 2.0).sin();
+
+        self.tree
+            .within::<SquaredEuclidean>(&Self::direction(ra_dec), chord * chord)
             .into_iter()
-            .filter_map(|(index, star)| {
-                if star.angular_distance(ra_dec) < radius.to_radians() {
-                    Some((index, star))
-                } else {
-                    None
-                }
-            })
-            .collect::<Vec<_>>()
+            .map(|hit| (hit.item as usize, &self.stars[hit.item as usize]))
+            .collect()
     }
 
+    fn direction(ra_dec: RaDec<f64>) -> [f64; 3] {
+        let (sin_ra, cos_ra) = ra_dec.ra.radians().sin_cos();
+        let (sin_dec, cos_dec) = ra_dec.dec.radians().sin_cos();
+        [cos_dec * cos_ra, cos_dec * sin_ra, sin_dec]
+    }
+
+    /// The star nearest a position.
     pub fn find_nearest_star(&self, ra_dec: RaDec<f64>) -> &CatalogStar {
         let nearest = self
             .tree
-            .nearest_one::<SquaredEuclidean>(&[ra_dec.ra.radians(), ra_dec.dec.radians()]);
+            .nearest_one::<SquaredEuclidean>(&Self::direction(ra_dec));
         &self.stars[nearest.item as usize]
     }
 }
@@ -197,6 +217,120 @@ mod tests {
         assert_eq!(catalog.len(), 0);
         assert!(catalog.star(0).is_none());
         assert_eq!(catalog.stars_iter().count(), 0);
+    }
+
+    fn star_at(ra: f64, dec: f64, id: i64) -> CatalogStar {
+        CatalogStar {
+            ra_dec: RaDec {
+                ra: RightAscension::from_degrees(ra),
+                dec: Declination::from_degrees(dec),
+            },
+            id,
+            magnitude: 10.0,
+        }
+    }
+
+    fn at(ra: f64, dec: f64) -> RaDec<f64> {
+        RaDec {
+            ra: RightAscension::from_degrees(ra),
+            dec: Declination::from_degrees(dec),
+        }
+    }
+
+    /// Right ascension wraps at zero, and a search across that seam must not
+    /// notice. Indexing by angle rather than direction missed these entirely.
+    #[test]
+    fn finds_stars_across_the_right_ascension_seam() {
+        let catalog = StarCatalog::new(
+            "seam",
+            vec![
+                star_at(359.5, 0.0, 1),
+                star_at(0.5, 0.0, 2),
+                star_at(180.0, 0.0, 3),
+            ],
+        );
+
+        let found = catalog.stars_within(at(0.0, 0.0), 2.0f64.to_radians());
+        let mut ids: Vec<i64> = found.iter().map(|(_, star)| star.id).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, vec![1, 2], "the seam split the search");
+    }
+
+    /// Near a pole, a degree of right ascension is almost no distance at all.
+    /// Treating it as a full degree makes a search there wildly wrong.
+    #[test]
+    fn searches_correctly_near_the_pole() {
+        let catalog = StarCatalog::new(
+            "pole",
+            vec![
+                // A degree apart in right ascension at 89.9 degrees north is
+                // under two arcseconds of real separation.
+                star_at(0.0, 89.9, 1),
+                star_at(90.0, 89.9, 2),
+                star_at(180.0, 89.9, 3),
+                star_at(0.0, 80.0, 4),
+            ],
+        );
+
+        let found = catalog.stars_within(at(0.0, 89.9), 1.0f64.to_radians());
+        let mut ids: Vec<i64> = found.iter().map(|(_, star)| star.id).collect();
+        ids.sort_unstable();
+        assert_eq!(
+            ids,
+            vec![1, 2, 3],
+            "stars around the pole should all be near"
+        );
+    }
+
+    /// The search must agree with a brute-force scan, everywhere.
+    #[test]
+    fn agrees_with_a_brute_force_search() {
+        use rand::{Rng, SeedableRng, rngs::StdRng};
+        let mut rng = StdRng::seed_from_u64(11);
+
+        let stars: Vec<CatalogStar> = (0..2000)
+            .map(|id| {
+                star_at(
+                    rng.random_range(0.0..360.0),
+                    rng.random_range(-1.0f64..1.0).asin().to_degrees(),
+                    id,
+                )
+            })
+            .collect();
+        let catalog = StarCatalog::new("random", stars.clone());
+
+        for _ in 0..50 {
+            let centre = at(
+                rng.random_range(0.0..360.0),
+                rng.random_range(-1.0f64..1.0).asin().to_degrees(),
+            );
+            let radius = rng.random_range(0.01..0.5);
+
+            let mut found: Vec<i64> = catalog
+                .stars_within(centre, radius)
+                .iter()
+                .map(|(_, star)| star.id)
+                .collect();
+            found.sort_unstable();
+
+            let mut expected: Vec<i64> = stars
+                .iter()
+                .filter(|star| {
+                    realpix::angular_distance(star.unit_vector(), StarCatalog::direction(centre))
+                        <= radius
+                })
+                .map(|star| star.id)
+                .collect();
+            expected.sort_unstable();
+
+            assert_eq!(found, expected);
+        }
+    }
+
+    #[test]
+    fn finds_the_nearest_star_across_the_seam() {
+        let catalog = StarCatalog::new("seam", vec![star_at(359.9, 0.0, 1), star_at(90.0, 0.0, 2)]);
+        assert_eq!(catalog.find_nearest_star(at(0.05, 0.0)).id, 1);
     }
 
     #[test]

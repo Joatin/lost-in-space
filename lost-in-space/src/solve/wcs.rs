@@ -332,8 +332,10 @@ fn solve_3x3(mut matrix: [[f64; 3]; 3], mut rhs: [f64; 3]) -> Option<[f64; 3]> {
 
         for row in column + 1..3 {
             let factor = matrix[row][column] / matrix[column][column];
-            for c in column..3 {
-                matrix[row][c] -= factor * matrix[column][c];
+            let (upper, lower) = matrix.split_at_mut(row);
+            let pivot_row = &upper[column];
+            for (target, pivot) in lower[0][column..3].iter_mut().zip(&pivot_row[column..3]) {
+                *target -= factor * pivot;
             }
             rhs[row] -= factor * rhs[column];
         }
@@ -381,7 +383,7 @@ fn cross(a: Vec3, b: Vec3) -> Vec3 {
 
 fn normalise(v: Vec3) -> Option<Vec3> {
     let length = dot(v, v).sqrt();
-    if !(length > 0.0) || !length.is_finite() {
+    if length <= 0.0 || !length.is_finite() {
         return None;
     }
     Some([v[0] / length, v[1] / length, v[2] / length])

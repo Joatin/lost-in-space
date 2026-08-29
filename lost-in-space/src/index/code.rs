@@ -266,7 +266,7 @@ fn to_ab_frame(a: Point, b: Point, p: Point) -> Option<Point> {
     let dx = b[0] - a[0];
     let dy = b[1] - a[1];
     let norm = dx * dx + dy * dy;
-    if !(norm > 0.0) || !norm.is_finite() {
+    if norm <= 0.0 || !norm.is_finite() {
         return None;
     }
 
@@ -344,7 +344,7 @@ fn cross(a: Vec3, b: Vec3) -> Vec3 {
 
 fn normalise(v: Vec3) -> Option<Vec3> {
     let length = dot(v, v).sqrt();
-    if !(length > 0.0) || !length.is_finite() {
+    if length <= 0.0 || !length.is_finite() {
         return None;
     }
     Some([v[0] / length, v[1] / length, v[2] / length])
@@ -449,7 +449,7 @@ mod tests {
             for value in code.values {
                 let value = f64::from(value);
                 prop_assert!(
-                    value >= CODE_MIN - 1e-6 && value <= CODE_MAX + 1e-6,
+                    (CODE_MIN - 1e-6..=CODE_MAX + 1e-6).contains(&value),
                     "component {value} outside [{CODE_MIN}, {CODE_MAX}]"
                 );
             }

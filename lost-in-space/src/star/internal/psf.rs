@@ -102,7 +102,7 @@ pub fn fit_gaussian(samples: &[Sample], seed: GaussianFit) -> Option<GaussianFit
     }
 
     let mut current = seed;
-    if !(current.sigma > 0.0) || !current.sigma.is_finite() {
+    if current.sigma <= 0.0 || !current.sigma.is_finite() {
         return None;
     }
 

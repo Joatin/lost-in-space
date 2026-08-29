@@ -43,10 +43,7 @@ pub fn detect_stars_from_fits_image_hdu_with<T: ImageHDU>(
     hdu: &T,
     options: DetectionOptions,
 ) -> crate::Result<DetectedStars> {
-    if let Some(image) = hdu
-        .read_image(0)
-        .map_err(|e| crate::Error::FitsIoError(e))?
-    {
+    if let Some(image) = hdu.read_image(0).map_err(crate::Error::FitsIoError)? {
         // A frame either names its colour filter array or has none, and a
         // monochrome sensor is just the case where every pixel is usable.
         match image.bayer_pattern() {

@@ -32,8 +32,8 @@ impl BackgroundMap {
         let height = image.height();
         let width = image.width();
 
-        let tiles_x = (width + tile_size - 1) / tile_size;
-        let tiles_y = (height + tile_size - 1) / tile_size;
+        let tiles_x = width.div_ceil(tile_size);
+        let tiles_y = height.div_ceil(tile_size);
 
         let tiles = (0..tiles_x)
             .into_par_iter()
@@ -48,10 +48,10 @@ impl BackgroundMap {
 
                 for y in y0..y1 {
                     for x in x0..x1 {
-                        if let Some(pattern) = &pattern {
-                            if !pattern.is_green(x, y) {
-                                continue;
-                            }
+                        if let Some(pattern) = &pattern
+                            && !pattern.is_green(x, y)
+                        {
+                            continue;
                         }
 
                         let v = image.get_pixel(x, y)[0];

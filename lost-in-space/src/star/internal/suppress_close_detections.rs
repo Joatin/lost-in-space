@@ -14,7 +14,7 @@ use crate::star::internal::detection::Detection;
 /// same tie-breaks -- because the grid only skips comparisons whose outcome is
 /// already known.
 pub fn suppress_close_detections(detections: &mut Vec<Detection>, min_sep: u32) {
-    detections.sort_by(|a, b| b.snr.partial_cmp(&a.snr).unwrap());
+    detections.sort_by(|a, b| b.snr.total_cmp(&a.snr));
 
     if min_sep == 0 || detections.is_empty() {
         return;
@@ -60,7 +60,7 @@ mod tests {
 
     /// The quadratic version this replaced, kept as the definition of correct.
     fn naive(detections: &mut Vec<Detection>, min_sep: u32) {
-        detections.sort_by(|a, b| b.snr.partial_cmp(&a.snr).unwrap());
+        detections.sort_by(|a, b| b.snr.total_cmp(&a.snr));
         let mut kept: Vec<Detection> = Vec::new();
         'outer: for d in detections.iter() {
             for k in kept.iter() {

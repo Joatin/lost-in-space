@@ -741,7 +741,7 @@ fn angular_distance(a: Vec3, b: Vec3) -> f64 {
 
 fn normalise(v: Vec3) -> Option<Vec3> {
     let length = dot(v, v).sqrt();
-    if !(length > 0.0) || !length.is_finite() {
+    if length <= 0.0 || !length.is_finite() {
         return None;
     }
     Some([v[0] / length, v[1] / length, v[2] / length])
