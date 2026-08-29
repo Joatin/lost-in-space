@@ -1,4 +1,5 @@
 #![cfg_attr(nightly, feature(doc_cfg))]
+#![warn(missing_docs)]
 //! Blind plate solving: work out where an image of the night sky points, from
 //! the star pattern alone.
 //!
@@ -35,10 +36,13 @@
 //! Frames can also be matched against each other without reference to the sky,
 //! for stacking: see [`plate_solve_relative`].
 
+/// Reading star catalogues, as the index builder does.
 pub mod catalog;
 mod error;
 pub mod index;
+/// Small shared types: measured stars, and the linear algebra behind the fits.
 pub mod primitives;
+/// Matching frames to each other by star pattern, without reference to the sky.
 pub mod quad;
 mod result;
 pub mod solve;

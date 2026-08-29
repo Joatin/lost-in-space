@@ -100,10 +100,12 @@ impl Distortion {
         }
     }
 
+    /// The polynomial order this model was fitted at.
     pub fn order(&self) -> usize {
         usize::from(self.order)
     }
 
+    /// Whether this model corrects nothing.
     pub fn is_identity(&self) -> bool {
         self.terms == 0
     }
@@ -120,10 +122,12 @@ impl Distortion {
             .collect()
     }
 
+    /// The pixel the polynomial is centred on, where it corrects nothing.
     pub fn reference(&self) -> [f64; 2] {
         self.reference
     }
 
+    /// The divisor bringing pixel offsets into roughly `-1..1` for the fit.
     pub fn scale(&self) -> f64 {
         self.scale
     }

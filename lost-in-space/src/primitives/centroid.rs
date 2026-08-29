@@ -47,8 +47,15 @@ use latlong::TangentPosition;
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct Centroid {
+    /// Where the star sits, in pixels, to sub-pixel precision.
     pub position: TangentPosition<f64>,
+    /// Total brightness, in whatever units the frame carries.
+    ///
+    /// Not calibrated against anything, so it means nothing on its own -- but
+    /// it orders the stars in a frame by brightness, which is what picks the
+    /// ones worth building quads from.
     pub flux: f64,
+    /// Full width at half maximum, in pixels: how big the star looks.
     pub fwhm: f64,
     /// Ratio of the star's major axis to its minor axis; 1.0 is round.
     ///

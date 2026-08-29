@@ -54,9 +54,11 @@ use super::wcs::Wcs;
 /// One FITS header card.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Card {
+    /// The keyword, at most eight characters, as it appears in columns 1-8.
     pub keyword: String,
     /// Already formatted, including any quotes for a string value.
     pub value: String,
+    /// The text after the value, or empty. Trimmed to fit the 80-column card.
     pub comment: String,
 }
 

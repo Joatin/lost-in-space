@@ -396,7 +396,9 @@ fn quads_from_anchors(
 /// layer is worth keeping.
 #[derive(Debug, Clone, Default)]
 pub struct LayerStats {
+    /// How many quads the layer holds.
     pub quads: usize,
+    /// How many HEALPix cells at this depth held any stars.
     pub cells: usize,
     /// Cells that produced no quads at all -- holes in the sky at this scale.
     pub empty_cells: usize,
@@ -404,6 +406,7 @@ pub struct LayerStats {
     /// coverage hole can be told apart from a genuinely starless patch of sky
     /// without rebuilding.
     pub empty_cell_samples: Vec<(u64, usize)>,
+    /// The faintest star that survived thinning, for reporting.
     pub faintest_magnitude: f32,
 }
 
@@ -544,6 +547,7 @@ pub struct QuadLayer {
 /// One quad matching a query.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct QuadMatch {
+    /// The stored code, as written in the index.
     pub code: QuadCodeValues,
     /// Rows in the star table, in `A`, `B`, `C`, `D` order.
     pub stars: QuadStars,
@@ -609,18 +613,22 @@ impl QuadLayer {
         })
     }
 
+    /// The layer's on-disk header.
     pub fn header(&self) -> &QuadLayerHeader {
         &self.header
     }
 
+    /// How many quads the layer holds.
     pub fn len(&self) -> usize {
         self.header.n_quads as usize
     }
 
+    /// Whether the layer holds no quads at all.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
+    /// The HEALPix order this layer's quads were built in.
     pub fn depth(&self) -> u8 {
         self.header.depth as u8
     }
@@ -634,15 +642,22 @@ impl QuadLayer {
         bytemuck::cast_slice(&self.map[self.offsets_at..self.offsets_end])
     }
 
+    /// Every stored code, in bin order.
     pub fn codes(&self) -> &[QuadCodeValues] {
         bytemuck::cast_slice(&self.map[self.codes_at..self.stars_at])
     }
 
+    /// The star rows behind each code, in the same order as [`QuadLayer::codes`].
     pub fn stars(&self) -> &[QuadStars] {
         let end = self.stars_at + self.len() * size_of::<QuadStars>();
         bytemuck::cast_slice(&self.map[self.stars_at..end])
     }
 
+    /// Checks every byte of the layer against the checksum written into it.
+    ///
+    /// Worth doing after a build or a download. An index is large, derived and
+    /// kept for years; a file that went bad would otherwise turn up much later
+    /// as a solve that quietly fails, or succeeds wrongly.
     pub fn verify(&self) -> crate::Result<()> {
         let mut hasher = blake3::Hasher::new();
         hasher.update(&self.map[self.offsets_at..]);

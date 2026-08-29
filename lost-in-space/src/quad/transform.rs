@@ -4,10 +4,18 @@ use latlong::{Declination, RaDec, RightAscension, TangentPosition};
 /// Tranform, maps pixel space to tangent space
 #[derive(Debug, Clone)]
 pub struct Transform {
+    /// How much larger one frame is than the other.
     pub scale: f64,
+    /// Sideways shift, in pixels, applied after the rotation and scale.
     pub translate_x: f64,
+    /// Vertical shift, in pixels, applied after the rotation and scale.
     pub translate_y: f64,
+    /// Cosine of the rotation between the two frames.
+    ///
+    /// Kept as a cosine and sine rather than an angle: every use is this pair,
+    /// and storing them avoids recomputing them per star.
     pub cos_t: f64,
+    /// Sine of the rotation between the two frames.
     pub sin_t: f64,
 }
 
@@ -21,6 +29,8 @@ impl Transform {
         TangentPosition { x, y }
     }
 
+    /// Where the centre of an image of this size falls, given the other
+    /// frame's centre.
     pub fn center_ra_dec_from_image(
         &self,
         width: u32,
@@ -44,6 +54,8 @@ impl Transform {
         )
     }
 
+    /// Maps one measured star onto the sky, given where the frame it maps into
+    /// points.
     pub fn centroid_to_radec(&self, centroid: &Centroid, ra_dec: RaDec<f64>) -> RaDec<f64> {
         let ra0 = ra_dec.ra.radians();
         let dec0 = ra_dec.dec.radians();
@@ -63,6 +75,8 @@ impl Transform {
         }
     }
 
+    /// Fits the rotation, scale and shift that best line up two sets of paired
+    /// points, in the least-squares sense.
     pub fn estimate_procrustes(
         first_quad: &(Centroid, Centroid, Centroid, Centroid),
         second_quad: &(Centroid, Centroid, Centroid, Centroid),

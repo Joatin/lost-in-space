@@ -73,17 +73,24 @@ pub const fn bin_count(bins: u32) -> usize {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct StarTableHeader {
+    /// Identifies the file as a star table; anything else is rejected on open.
     pub magic: [u8; 8],
+    /// Format version. A file from another version is refused rather than read.
     pub version: u32,
     /// HEALPix order the cell offset table is built at.
     pub order: u32,
+    /// How many stars the table holds.
     pub n_stars: u64,
     /// Julian year the positions have been proper-motion corrected to.
     pub epoch: f64,
+    /// Magnitude of the brightest star in the table.
     pub mag_min: f32,
+    /// Magnitude of the faintest, which is the cut the catalogue was built to.
     pub mag_max: f32,
     /// BLAKE3 of everything after this header.
     pub body_hash: [u8; 32],
+    /// Padding to 128 bytes, kept zero, so fields can be added without moving
+    /// the body.
     pub reserved: [u8; 56],
 }
 
@@ -95,10 +102,13 @@ pub struct StarTableHeader {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct QuadLayerHeader {
+    /// Identifies the file as a quad layer.
     pub magic: [u8; 8],
+    /// Format version. A file from another version is refused rather than read.
     pub version: u32,
     /// HEALPix order whose cells this layer's quads were built in.
     pub depth: u32,
+    /// How many quads this layer holds.
     pub n_quads: u64,
     /// Smallest quad diameter in this layer, in radians.
     pub min_scale: f64,
@@ -114,7 +124,9 @@ pub struct QuadLayerHeader {
     /// table would not fail loudly -- it would silently solve to the wrong part
     /// of the sky. Checking this on open is what stops that.
     pub star_hash: [u8; 32],
+    /// BLAKE3 of everything after this header.
     pub body_hash: [u8; 32],
+    /// Padding to 128 bytes, kept zero.
     pub reserved: [u8; 16],
 }
 
@@ -127,12 +139,17 @@ pub struct QuadLayerHeader {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct Star {
+    /// Direction on the sky, as a unit vector.
     pub xyz: [f64; 3],
+    /// Gaia G magnitude.
     pub mag: f32,
+    /// Kept zero, so the record is 32 bytes and its `f64`s stay aligned when
+    /// the file is mapped into memory.
     pub padding: u32,
 }
 
 impl Star {
+    /// A star at a direction, with a magnitude.
     pub fn new(xyz: [f64; 3], mag: f32) -> Self {
         Self {
             xyz,
@@ -150,8 +167,8 @@ pub type QuadCodeValues = [f32; 4];
 
 /// The lookup grid cell a code falls in.
 ///
-/// Each component contributes `log2(BINS)` bits, so the key stays well inside a
-/// `u32` for any sane [`BINS`].
+/// Each component contributes `log2(bins)` bits, so the key stays well inside
+/// a `u32` for any sane `bins` -- see [`choose_bins`].
 pub fn bin_key(code: &QuadCodeValues, bins: u32) -> u32 {
     let mut key = 0;
     for value in code {

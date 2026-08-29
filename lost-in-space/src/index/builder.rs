@@ -36,6 +36,7 @@ pub fn layer_file_name(depth: u8) -> String {
 /// How to build a whole index.
 #[derive(Debug, Clone)]
 pub struct IndexOptions {
+    /// How the star table itself is written: order, epoch, magnitude cut.
     pub star_table: StarTableOptions,
     /// Template for each layer; the depth is filled in by the planner.
     pub layer: LayerOptions,
@@ -76,15 +77,22 @@ pub fn plan_depths(n_stars: usize, max_depth: u8, min_stars_per_cell: f64) -> Ve
 /// What a build produced.
 #[derive(Debug, Clone)]
 pub struct BuildReport {
+    /// Where the star table was written.
     pub star_table: PathBuf,
+    /// How many stars it holds.
     pub n_stars: usize,
+    /// One entry per layer built, coarsest first.
     pub layers: Vec<LayerReport>,
 }
 
+/// What one layer of a build produced.
 #[derive(Debug, Clone)]
 pub struct LayerReport {
+    /// HEALPix order this layer's quads were built in.
     pub depth: u8,
+    /// Where the layer was written.
     pub path: PathBuf,
+    /// Quad counts and coverage holes; see [`LayerStats`].
     pub stats: LayerStats,
     /// Field sizes this layer serves, in radians.
     pub field_of_view: (f64, f64),
@@ -202,10 +210,12 @@ impl SkyIndex {
         Ok(Self { stars, layers })
     }
 
+    /// The catalogue stars this index was built from.
     pub fn stars(&self) -> &StarTable {
         &self.stars
     }
 
+    /// Every quad layer, finest first.
     pub fn layers(&self) -> &[QuadLayer] {
         &self.layers
     }

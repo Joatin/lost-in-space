@@ -49,6 +49,7 @@ pub enum ProfileFit {
 /// How to detect and measure stars.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DetectionOptions {
+    /// How much effort to spend measuring each star's shape and position.
     pub profile: ProfileFit,
 }
 

@@ -13,12 +13,17 @@ use std::path::Path;
 /// A plate that has not been solved yet.
 #[derive(Debug, Clone)]
 pub struct UnresolvedPlate {
+    /// Every star measured in the frame.
     pub centroids: Vec<Centroid>,
     /// The quads found in this frame, each with its rotation-invariant code.
     pub quads: Vec<ImageQuad>,
+    /// The quads' codes, indexed so another frame's can be looked up by shape.
     pub quad_tree: ImmutableKdTree<f64, 4>,
+    /// Mean star size in the frame, in pixels.
     pub average_fwhm: f64,
+    /// Width of the frame, in pixels.
     pub image_width: u32,
+    /// Height of the frame, in pixels.
     pub image_height: u32,
 }
 
@@ -39,6 +44,11 @@ fn point_as_centroid(point: [f64; 2]) -> Centroid {
 }
 
 impl UnresolvedPlate {
+    /// Describes a frame by the shapes its stars make, ready to match.
+    ///
+    /// Normally reached through
+    /// [`generate_quads_from_detected_stars`](crate::quad::generate_quads_from_detected_stars),
+    /// which chooses the quads.
     pub fn new(detected_stars: DetectedStars, quads: Vec<ImageQuad>) -> Self {
         let mut codes: Vec<[f64; 4]> = quads
             .iter()
@@ -236,6 +246,8 @@ impl UnresolvedPlate {
         refine_transform(&pairs.iter().collect::<Vec<_>>())
     }
 
+    /// Draws the frame's quads over an image and writes it out, for seeing
+    /// what the matcher had to work with.
     pub fn save_quad_plotted_image(
         &self,
         path: &Path,

@@ -4,10 +4,27 @@ use fits_io::hdu::ImageHDU;
 use lost_in_space::quad::generate_quads_from_detected_stars;
 use lost_in_space::star::detect_stars_from_fits_image_hdu;
 
+/// The test frames are large exposures kept in the repository but excluded from
+/// the published crate, so a test that needs one skips when it is absent.
+fn frame(name: &str) -> Option<std::path::PathBuf> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join(name);
+    if path.exists() {
+        return Some(path);
+    }
+    eprintln!("skipping: {} is not in this checkout", path.display());
+    None
+}
+
 #[test]
 fn generate_quads_from_detected_stars_should_work() {
-    let fits =
-        FsFits::open(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/test01.fit").as_ref()).unwrap();
+    let fits = {
+        let Some(path) = frame("test01.fit") else {
+            return;
+        };
+        FsFits::open(&path).unwrap()
+    };
     let detected_stars = detect_stars_from_fits_image_hdu(fits.primary_hdu()).unwrap();
 
     let plate = generate_quads_from_detected_stars(detected_stars).unwrap();

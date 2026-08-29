@@ -51,9 +51,16 @@ use std::path::Path;
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct DetectedStars {
+    /// Every star found, brightest first.
     pub centroids: Vec<Centroid>,
+    /// Mean star size across the frame, in pixels.
+    ///
+    /// A rough measure of focus and seeing, and what sets the match radius
+    /// when frames are compared to each other.
     pub average_fwhm: f64,
+    /// Width of the frame these were measured in, in pixels.
     pub image_width: u32,
+    /// Height of the frame these were measured in, in pixels.
     pub image_height: u32,
 }
 

@@ -90,6 +90,7 @@ impl Default for ImageQuadOptions {
 /// A quad measured in an image.
 #[derive(Debug, Clone, Copy)]
 pub struct ImageQuad {
+    /// The shape of these four stars, in the form the index is searched by.
     pub code: QuadCode,
     /// Pixel positions in the code's own `A`, `B`, `C`, `D` order, so they pair
     /// directly with a matched catalogue quad's stars.

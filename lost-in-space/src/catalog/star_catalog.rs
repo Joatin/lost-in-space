@@ -4,6 +4,14 @@ use latlong::{Declination, RaDec, RightAscension};
 use log::info;
 use std::sync::Arc;
 
+/// A star catalogue held in memory, searchable by position.
+///
+/// What the index builder reads a catalogue into. For solving, use the
+/// memory-mapped [`crate::index::StarTable`]: it holds the same stars sorted
+/// by HEALPix cell, so a cone is a slice rather than a tree walk, and it does
+/// not need the whole catalogue resident.
+///
+/// Cloning is cheap -- the stars and their index are shared.
 #[derive(Debug, Clone)]
 pub struct StarCatalog {
     name: String,
@@ -28,6 +36,10 @@ struct GaiaCatalogEntry {
 }
 
 impl StarCatalog {
+    /// Builds a catalogue from stars in any order, indexing them by position.
+    ///
+    /// The stars are sorted brightest first, so their positions in
+    /// [`StarCatalog::stars`] are a brightness ranking.
     pub fn new(name: &str, mut stars: Vec<CatalogStar>) -> Self {
         stars.sort_by(|star1, star2| star1.magnitude.total_cmp(&star2.magnitude));
         let slice = stars
@@ -42,17 +54,22 @@ impl StarCatalog {
         }
     }
 
+    /// The star at a position in the catalogue, or `None` past the end.
     pub fn star(&self, index: usize) -> Option<&CatalogStar> {
         self.stars.get(index)
     }
 
+    /// Every star, brightest first.
     pub fn stars_iter(&self) -> impl Iterator<Item = &CatalogStar> {
         self.stars.iter()
     }
+
+    /// Every star, brightest first.
     pub fn stars(&self) -> &[CatalogStar] {
         &self.stars
     }
 
+    /// How many stars the catalogue holds.
     pub fn len(&self) -> usize {
         self.stars.len()
     }
@@ -62,10 +79,16 @@ impl StarCatalog {
         self.stars.is_empty()
     }
 
+    /// What this catalogue was called when it was loaded.
     pub fn name(&self) -> &str {
         &self.name
     }
 
+    /// Reads a Gaia catalogue from a FITS binary table.
+    ///
+    /// Expects `source_id`, `ra`, `dec` and `phot_g_mean_mag` columns in the
+    /// first extension. Positions only -- the asset carries no proper motions,
+    /// so a catalogue read this way cannot be propagated to another epoch.
     #[cfg(feature = "fits")]
     pub fn open_gaia_fits(path: &std::path::Path) -> crate::Result<Self> {
         use fits_io::Fits;

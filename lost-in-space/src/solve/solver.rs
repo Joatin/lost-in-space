@@ -33,7 +33,9 @@ use crate::star::DetectedStars;
 /// records focal length and pixel size gives this for free.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScaleHint {
+    /// The finest scale to consider, in arcseconds per pixel.
     pub min_arcsec_per_pixel: f64,
+    /// The coarsest scale to consider, in arcseconds per pixel.
     pub max_arcsec_per_pixel: f64,
 }
 
@@ -118,7 +120,12 @@ pub struct SolveOptions {
     /// themselves -- a least-squares fit weights a large residual heavily -- so
     /// they are clipped before fitting.
     pub clip_sigma: f64,
+    /// What plate scales to consider, if anything is known about the optics.
+    ///
+    /// Leaving this `None` is a fully blind solve, which works but searches
+    /// every layer the index holds.
     pub scale_hint: Option<ScaleHint>,
+    /// How the frame's own quads are chosen before any of them are looked up.
     pub quads: ImageQuadOptions,
 }
 
@@ -150,16 +157,29 @@ impl Default for SolveOptions {
 /// Where an image sits on the sky.
 #[derive(Debug, Clone)]
 pub struct Solution {
+    /// The full mapping between pixels and the sky.
+    ///
+    /// Everything else on this struct is derived from it and offered for
+    /// convenience; this is the solution itself.
     pub wcs: Wcs,
     /// Direction the centre pixel looks at.
     pub centre: Vec3,
+    /// Right ascension of the frame's centre, in degrees.
     pub ra_degrees: f64,
+    /// Declination of the frame's centre, in degrees.
     pub dec_degrees: f64,
+    /// How much sky one pixel covers, in arcseconds.
     pub pixel_scale_arcsec: f64,
     /// Position angle of the image's y axis, east of north.
     pub roll_degrees: f64,
+    /// Whether the frame is mirrored relative to the sky.
+    ///
+    /// True for an odd number of reflections in the optical train -- a star
+    /// diagonal, most commonly.
     pub mirrored: bool,
+    /// How much sky the frame spans across, in degrees.
     pub field_width_degrees: f64,
+    /// How much sky the frame spans down, in degrees.
     pub field_height_degrees: f64,
     /// The fitted optical distortion, if one was modelled.
     ///
@@ -180,9 +200,13 @@ pub struct Solution {
     pub matched_stars: usize,
     /// Matches expected by chance alone, for the accepted hypothesis.
     pub expected_by_chance: f64,
+    /// How far the catalogue stars sit from where the solution puts them.
+    ///
+    /// The number to judge a solution by, measured over `fitted_stars`.
     pub rms_arcsec: f64,
     /// Index layer the winning quad came from.
     pub layer_depth: u8,
+    /// How many of the frame's quads were looked up before one matched.
     pub quads_tried: usize,
 }
 

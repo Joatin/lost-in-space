@@ -1,9 +1,17 @@
 use latlong::{RaDec, TangentPosition};
 
+/// One star as a catalogue gives it.
+///
+/// The form the index builder reads. For solving, stars come from the
+/// memory-mapped [`crate::index::StarTable`] instead, which stores them as
+/// unit vectors and needs no conversion per query.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 pub struct CatalogStar {
+    /// The catalogue's own identifier, such as a Gaia source id.
     pub id: i64,
+    /// Where the star is.
     pub ra_dec: RaDec<f64>,
+    /// Gaia G magnitude, or whatever band the catalogue records.
     pub magnitude: f32,
 }
 

@@ -67,6 +67,7 @@ impl Wcs {
         self
     }
 
+    /// The optical distortion attached to this solution, if one was fitted.
     pub fn distortion(&self) -> Option<&Distortion> {
         self.distortion.as_ref()
     }
@@ -146,6 +147,7 @@ impl Wcs {
         (self.east, self.north)
     }
 
+    /// The direction the projection is tangent to.
     pub fn tangent_point(&self) -> Vec3 {
         self.centre
     }

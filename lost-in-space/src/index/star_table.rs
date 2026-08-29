@@ -39,9 +39,13 @@ const MAS_PER_YEAR: f64 = std::f64::consts::PI / (180.0 * 3_600_000.0);
 /// A star as it arrives from the catalogue, before any processing.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RawStar {
+    /// Catalogue identifier, kept so a solved star can be looked up again.
     pub id: u64,
+    /// Right ascension at the catalogue's own epoch, in degrees.
     pub ra_deg: f64,
+    /// Declination at the catalogue's own epoch, in degrees.
     pub dec_deg: f64,
+    /// Gaia G magnitude.
     pub mag: f32,
     /// Proper motion in right ascension, already multiplied by `cos(dec)`,
     /// in milliarcseconds per year. Zero when the catalogue has no value.
@@ -252,6 +256,7 @@ impl StarTable {
         })
     }
 
+    /// The table's on-disk header.
     pub fn header(&self) -> &StarTableHeader {
         &self.header
     }
@@ -261,10 +266,12 @@ impl StarTable {
         &self.layer
     }
 
+    /// How many stars the table holds.
     pub fn len(&self) -> usize {
         self.header.n_stars as usize
     }
 
+    /// Whether the table holds no stars at all.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -273,6 +280,7 @@ impl StarTable {
         bytemuck::cast_slice(&self.map[self.offsets_at..self.offsets_end])
     }
 
+    /// Every star, ordered by HEALPix cell so a cone is a contiguous slice.
     pub fn stars(&self) -> &[Star] {
         bytemuck::cast_slice(&self.map[self.stars_at..self.ids_at])
     }

@@ -1,14 +1,33 @@
 [package]
 name = "lost-in-space"
-version = "0.1.0"
-edition = "2024"
-keywords = ["plate-solver", "fits", "healpix"]
-description = "A high-performance plate solving library in Rust"
-license = "Apache-2.0 OR MIT"
+description = "Blind plate solving: work out where an image of the night sky points, from the star pattern alone"
+keywords = ["astronomy", "plate-solving", "astrometry", "fits", "healpix"]
+categories = ["science", "computer-vision"]
 readme = "../README.md"
+documentation = "https://docs.rs/lost-in-space"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+# The test frames are three 65 MiB exposures -- far past what crates.io accepts,
+# and of no use to anyone installing the crate. The tests that need them are
+# written to skip when they are absent.
+exclude = [
+    "tests/*.fit",
+    "tests/preview/",
+]
+
+# docs.rs builds with default features, which would document the crate with
+# every FITS entry point missing. Build it as a user of the crate would.
+[package.metadata.docs.rs]
+all-features = true
 
 [dependencies]
-realpix = { git = "https://github.com/Joatin/realpix", branch = "main" }
+realpix.workspace = true
 rayon = "1.11"
 fits-io = { version = "0.1.3", optional = true, features = ["serde"] }
 latlong = { version = "0.1.3", features = ["serde"] }

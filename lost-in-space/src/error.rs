@@ -1,71 +1,119 @@
 use thiserror::Error;
 
-/// Errors that can occur during plate solving.
+/// Anything that can go wrong reading a frame, building an index, or solving.
+///
+/// Solving is allowed to fail, and does so by returning
+/// [`NoMatchingSkyMarks`](Error::NoMatchingSkyMarks) rather than by guessing.
+/// A wrong answer that reports success is worse than no answer, so the solver
+/// would rather say nothing.
 #[derive(Debug, Error)]
 pub enum Error {
+    /// The FITS file's primary header unit holds no image.
     #[cfg(feature = "fits")]
     #[error("No image in FITS file")]
     NoImageInFitsFile,
 
+    /// The FITS file has no binary table to read a star catalogue from.
     #[cfg(feature = "fits")]
     #[error("FITS file holds no catalogue table")]
     NoCatalogTable,
 
+    /// The FITS reader could not make sense of the file.
     #[cfg(feature = "fits")]
     #[error("Fits io error: {0:?}")]
     FitsIoError(#[source] Box<dyn std::error::Error + Send + Sync>),
 
+    /// An image could not be decoded, or could not be written.
     #[error("Image error: {0:?}")]
     ImageError(#[from] image::ImageError),
 
+    /// A frame was drawn onto a canvas of a different shape.
     #[error("The aspect ratio of the image is invalid")]
     InvalidImageAspectRatio,
 
+    /// No arrangement of stars in the frame matched the index.
+    ///
+    /// The ordinary outcome for a frame the index cannot serve: too few stars,
+    /// a field outside every layer's range, or sky the catalogue does not
+    /// reach. It is also what a deliberately cautious solver returns rather
+    /// than accept a match it cannot verify.
     #[error("Failed to solve plate, could not find matching sky marks")]
     NoMatchingSkyMarks,
 
+    /// The quad catalogue directory given does not exist.
     #[error("Path to quad catalog files does not exist")]
     QuadCatalogPathDoesNotExist,
 
+    /// A file could not be read or written.
     #[error("Io error: {0}")]
     Io(#[from] std::io::Error),
 
+    /// The file does not begin the way a FITS file must.
     #[error("File is not a FITS file")]
     NotAFitsFile,
 
+    /// The file is not one of this crate's index files.
     #[error("File is not a lost-in-space index")]
     NotAnIndexFile,
 
+    /// An index file is shorter than its own header says it should be.
     #[error("Index file is truncated")]
     IndexTruncated,
 
+    /// The index was written by an incompatible version of this crate.
     #[error("Index format version {found} is not the supported version {expected}")]
-    IndexVersionMismatch { found: u32, expected: u32 },
+    IndexVersionMismatch {
+        /// The version stamped into the file.
+        found: u32,
+        /// The version this build reads.
+        expected: u32,
+    },
 
+    /// An index file's contents do not match the checksum written into it.
+    ///
+    /// An index is large, derived, and kept for years, so it carries checksums
+    /// and they are worth believing: a half-written file would otherwise turn
+    /// up much later as a solve that quietly fails, or succeeds wrongly.
     #[error("Index checksum does not match its contents")]
     IndexChecksumMismatch,
 
+    /// The index's HEALPix order is outside the range the library supports.
     #[error("Index HEALPix order is out of range")]
     InvalidIndexOrder,
 
+    /// A quad layer belongs to a different star table than the one beside it.
+    ///
+    /// Layers refer to stars by position in the table, so a mismatched pair
+    /// would silently resolve every quad to the wrong stars.
     #[error("Quad layer was built against a different star table")]
     IndexStarTableMismatch,
 
+    /// A quad layer's code grid does not match the one this build looks up in.
     #[error("Quad layer uses {found} code bins, but this build expects {expected}")]
-    IndexBinMismatch { found: u32, expected: u32 },
+    IndexBinMismatch {
+        /// The bin count stamped into the file.
+        found: u32,
+        /// The bin count this build expects.
+        expected: u32,
+    },
 
+    /// There were no stars to build an index from.
     #[error("The catalogue is empty")]
     EmptyCatalogue,
 
+    /// The catalogue has too few stars per cell to support any layer.
     #[error("The catalogue is too sparse to support any index layer")]
     CatalogueTooSparse,
 
+    /// The index directory holds a star table but no quad layers to search.
     #[error("The index directory contains no quad layers")]
     IndexHasNoLayers,
 
+    /// The frame has too few detected stars to form the quads a solve needs.
     #[error("The image does not have enough detected stars to solve")]
     NotEnoughStarsToSolve,
 
+    /// The stated width and height do not account for the pixels given.
     #[error("The image dimensions do not match its pixel data")]
     InvalidImageSize,
 }

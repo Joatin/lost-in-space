@@ -1,14 +1,23 @@
-[![Cargo Build & Test](https://github.com/Joatin/lost-in-space/actions/workflows/ci.yaml/badge.svg)](https://github.com/Joatin/lost-in-space/actions/workflows/ci.yaml)
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Joatin/lost-in-space/main/assets/brand/logo.svg" alt="lost-in-space" width="620">
+</p>
 
-# Lost in Space
+<p align="center">
+  <a href="https://crates.io/crates/lost-in-space"><img src="https://img.shields.io/crates/v/lost-in-space.svg" alt="crates.io"></a>
+  <a href="https://docs.rs/lost-in-space"><img src="https://docs.rs/lost-in-space/badge.svg" alt="docs.rs"></a>
+  <a href="https://github.com/Joatin/lost-in-space/actions/workflows/ci.yaml"><img src="https://github.com/Joatin/lost-in-space/actions/workflows/ci.yaml/badge.svg" alt="build"></a>
+  <img src="https://img.shields.io/badge/rustc-1.88+-blue.svg" alt="minimum rustc 1.88">
+  <img src="https://img.shields.io/badge/license-MIT%2FApache--2.0-blue.svg" alt="license">
+</p>
 
-Blind plate solving in Rust. Give it an image of the night sky and it tells you
-where that image points — no starting guess, no orientation, no scale.
+Give it an image of the night sky and it tells you where that image points — no
+starting guess, no orientation, no scale. Then it writes the answer as FITS WCS
+keywords, so the rest of your pipeline can read it.
 
 ```sh
 $ lost-in-space solve frame.fit
 frame.fit: 6984x4660 px, 11313 stars detected
-solved against index-g12 in 394ms
+solved against index-g12 in 259ms
   centre        80.08529  33.96265
   field         5.167 x 3.448°
   plate scale   2.6634"/px
@@ -53,7 +62,7 @@ describes the optics rather than the particular stars it was fitted to.
 Solving needs a sky index — too large to ship in the crate, so it is downloaded:
 
 ```sh
-cargo install --path cli
+cargo install lost-in-space-cli      # installs the `lost-in-space` binary
 lost-in-space index fetch g12        # 193 MiB, verified after unpacking
 lost-in-space solve frame.fit        # finds the index automatically
 lost-in-space solve frame.fit --wcs  # and writes frame.wcs beside it
@@ -69,15 +78,19 @@ is far slower on a wide field. Use the shallowest one that covers you.
 | 1.2° - 5°     | `g14` | 914 MiB  |
 | 0.6° - 2.5°   | `g16` | build it |
 
-Indexes can also be built from scratch — the catalogue fetcher and builder are
-included. See [docs/indexes.md](docs/indexes.md).
+Indexes can also be built from scratch. The catalogue fetcher and the builder
+live in this repository rather than on crates.io, since they are only useful
+together — clone it and see [docs/indexes.md](docs/indexes.md).
 
 ## As a library
 
 ```toml
 [dependencies]
-lost-in-space = { version = "0.1", features = ["fits"] }
+lost-in-space = { version = "0.2", features = ["fits"] }
 ```
+
+The `fits` feature adds FITS reading. Without it the crate still detects stars
+in ordinary images and solves them, with no FITS dependency at all.
 
 ```rust
 use std::path::Path;
@@ -124,9 +137,10 @@ lost-in-space solve frame.fit --embed out.fit # a copy carrying its own WCS
 ```
 
 `detect_stars_from_fits_image_hdu` handles both Bayer and monochrome frames.
-For anything already decoded -- a PNG or TIFF export -- use
-`detect_stars_from_image`, which needs no FITS support at all; the `fits`
-feature only adds FITS reading.
+For anything already decoded — a PNG or TIFF export — use
+`detect_stars_from_image`.
+
+Full API documentation is on [docs.rs](https://docs.rs/lost-in-space).
 
 ## How it works
 
@@ -161,7 +175,13 @@ tested: a wrong answer that reports success is worse than no answer.
 
 ## Contributing
 
-Contributions are welcome! Please open issues or pull requests on GitHub.
+Contributions are welcome — please open an issue or a pull request.
+
+The repository is a workspace: `lost-in-space` is the library, `cli` the
+command-line tool, and `index-builder` turns a catalogue into an index.
+`cargo test --all-features` runs everything, though the tests that solve real
+frames need the Gaia catalogue described in
+[docs/indexes.md](docs/indexes.md) and skip without it.
 
 #### License
 
