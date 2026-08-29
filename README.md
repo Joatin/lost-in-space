@@ -37,9 +37,14 @@ solved against index-g12 in 259ms
   nights and different optics.
 - **Optical distortion.** Fits and reports a polynomial lens model, and hands it
   back so it can be applied to other data from the same optics.
+- **WCS output.** Writes the solution as FITS keywords — a `.wcs` sidecar or
+  into the frame's own header — so astropy, DS9, Aladin and the rest can read
+  it.
 - **Star detection and photometry.** Profile fitting across all colours of a
   Bayer mosaic, with saturated cores handled rather than discarded. Monochrome
   sensors and ordinary images work too.
+- **Catalogue access.** Reads Gaia catalogue chunks directly, including BP and
+  RP photometry for colour.
 - Pure Rust, parallel via [`rayon`](https://crates.io/crates/rayon), no runtime
   dependencies beyond the index files.
 
@@ -50,11 +55,11 @@ On frames from a 247 mm lens and a Canon EOS 90D, solved blind:
 | | |
 |---|---|
 | residual | **0.26" – 0.47"** rms, about 0.15 px |
-| matched stars | ~2500, against ~100 expected by chance |
-| time | ~0.4 s with the header's optics, a few seconds fully blind |
+| matched stars | 2200 – 2500, against ~100 expected by chance |
+| time | 0.25 – 1.2 s with the header's optics; 0.3 – 7 s fully blind |
 
 The distortion model measures the same lens across frames pointed at different
-parts of the sky — 4.9 to 5.0 px at the frame edge — which is the check that it
+parts of the sky — 4.87 to 5.04 px at the frame edge — which is the check that it
 describes the optics rather than the particular stars it was fitted to.
 
 ## Getting started
@@ -77,6 +82,13 @@ is far slower on a wide field. Use the shallowest one that covers you.
 | 2.5° - 117°   | `g12` | 193 MiB  |
 | 1.2° - 5°     | `g14` | 914 MiB  |
 | 0.6° - 2.5°   | `g16` | build it |
+
+These are measured ranges, not geometric ones. `lost-in-space index list` prints
+what an index's layers *reach*, which is wider at both ends — but reaching is
+not solving. Below its range an index puts too few stars in the frame to verify
+a match, and above it every hypothesis is checked against tens of thousands of
+catalogue stars, so a deep index takes minutes on a field the shallow one does
+in a second.
 
 Indexes can also be built from scratch. The catalogue fetcher and the builder
 live in this repository rather than on crates.io, since they are only useful
@@ -140,6 +152,29 @@ lost-in-space solve frame.fit --embed out.fit # a copy carrying its own WCS
 For anything already decoded — a PNG or TIFF export — use
 `detect_stars_from_image`.
 
+### Reading the catalogue
+
+The index stores position and G magnitude, which is all solving needs. Anything
+wanting more — colour, in particular — reads the catalogue chunks directly:
+
+```rust
+use lost_in_space::catalog::read_gaia_csv;
+
+for star in read_gaia_csv(BufReader::new(GzDecoder::new(File::open(chunk)?)))? {
+    if let (Some(bp), Some(rp)) = (star.bp_mag, star.rp_mag) {
+        println!("{} is {:.3} in BP - RP", star.id, bp - rp);
+    }
+}
+```
+
+It takes any `BufRead`, so the caller chooses the decompression and the crate
+carries no compression dependency. Columns are matched by name, so chunks
+fetched before a column existed still read — without it, rather than wrongly.
+
+BP and RP are `Option<f32>`: Gaia has no usable spectrum for some sources, and a
+missing magnitude that became zero would read as an extraordinarily bright star.
+At the G<16 cut about 99.5% of stars carry both.
+
 Full API documentation is on [docs.rs](https://docs.rs/lost-in-space).
 
 ## How it works
@@ -161,7 +196,7 @@ collecting enough coincidences to look convincing.
 
 ## Status
 
-Blind and relative solving both work and are covered by 198 tests, including
+Blind and relative solving both work and are covered by 210 tests, including
 end-to-end solves of real frames and simulated ones across a range of field
 sizes, mirrored optics, saturated stars and missing detections.
 
