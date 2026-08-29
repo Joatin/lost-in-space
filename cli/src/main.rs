@@ -43,6 +43,13 @@ enum Command {
         /// is given without a value. The frame itself is left untouched.
         #[arg(long, value_name = "PATH", num_args = 0..=1, default_missing_value = "")]
         wcs: Option<PathBuf>,
+
+        /// Write a copy of the frame with the solution in its own header.
+        ///
+        /// Give the source path to rewrite the frame itself; it is replaced
+        /// only once the new one is complete.
+        #[arg(long, value_name = "PATH")]
+        embed: Option<PathBuf>,
     },
 
     /// Show the indexes available and what they cover.
@@ -99,12 +106,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             scale,
             scale_tolerance,
             wcs,
+            embed,
         } => solve_image(
             &image,
             index.as_deref(),
             scale,
             scale_tolerance,
             wcs.as_deref(),
+            embed.as_deref(),
         ),
         Command::Index { command } => match command {
             IndexCommand::List { store } => list_indexes(store.as_deref()),
@@ -339,6 +348,7 @@ fn solve_image(
     scale: Option<f64>,
     scale_tolerance: f64,
     wcs_out: Option<&Path>,
+    embed_into: Option<&Path>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let store = index_store(index_path);
     let indexes = installed_indexes(&store);
@@ -411,6 +421,11 @@ fn solve_image(
             Ok(solution) => {
                 println!("solved against {name} in {:.1?}", started.elapsed());
                 report(&solution, header.ra(), header.dec());
+                let wcs_header = fits_wcs(&solution, &detected, header)?;
+                if let Some(path) = embed_into {
+                    wcs_header.insert_into_fits(image, path)?;
+                    println!("  embedded      {}", path.display());
+                }
                 if let Some(path) = wcs_out {
                     // An empty path means the flag was given bare: name the
                     // sidecar after the frame.
@@ -419,15 +434,7 @@ fn solve_image(
                     } else {
                         path.to_path_buf()
                     };
-                    write_wcs(
-                        &solution,
-                        &detected,
-                        header
-                            .date_observed()
-                            // FITS wants ISO 8601 without a zone marker.
-                            .map(|when| when.format("%Y-%m-%dT%H:%M:%S%.3f").to_string()),
-                        &path,
-                    )?;
+                    wcs_header.write_sidecar(&path)?;
                     println!("  wcs           {}", path.display());
                 }
                 return Ok(());
@@ -448,21 +455,24 @@ fn solve_image(
     })
 }
 
-/// Writes the solution beside the frame, as FITS keywords.
-fn write_wcs(
+/// The solution as FITS keywords, with what the frame's own header adds.
+fn fits_wcs(
     solution: &Solution,
     detected: &lost_in_space::star::DetectedStars,
-    date_obs: Option<String>,
-    path: &Path,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let mut header = solution
+    header: &fits_io::header::Header,
+) -> Result<lost_in_space::solve::FitsWcs, Box<dyn std::error::Error>> {
+    let mut wcs = solution
         .to_fits(detected.image_width, detected.image_height)
         .ok_or("the solution has no expressible WCS")?;
-    if let Some(date) = date_obs {
-        header = header.with_date_obs(date);
+    if let Some(when) = header.date_observed() {
+        // FITS writes its times as ISO 8601 with no zone marker.
+        wcs = wcs
+            .with_date_obs(when.format("%Y-%m-%dT%H:%M:%S%.3f").to_string())
+            // The modified Julian date runs from 1858; the Unix epoch is day
+            // 40587 of it.
+            .with_mjd_obs(when.timestamp() as f64 / 86_400.0 + 40_587.0);
     }
-    header.write_sidecar(path)?;
-    Ok(())
+    Ok(wcs)
 }
 
 fn report(solution: &Solution, mount_ra: Option<f64>, mount_dec: Option<f64>) {

@@ -101,13 +101,27 @@ form everything else reads — FITS WCS keywords:
 
 ```rust
 let header = solution.to_fits(stars.image_width, stars.image_height).unwrap();
-header.write_sidecar(Path::new("frame.wcs"))?;   // as astrometry.net does
-for card in header.cards() { /* or inject them yourself */ }
+
+header.write_sidecar(Path::new("frame.wcs"))?;          // a .wcs sidecar
+header.insert_into_fits(frame, Path::new("solved.fit"))?;  // or into a frame
+for card in header.cards() { /* or place the keywords yourself */ }
 ```
 
 The output is a gnomonic `CRVAL`/`CRPIX`/`CD` solution, with SIP `A`/`B` terms
-when a distortion was fitted, and reads correctly in astropy, DS9, Aladin and
-anything else that speaks WCS. The frame itself is never modified.
+when a distortion was fitted and `AP`/`BP` for the inverse, and reads correctly
+in astropy, DS9, Aladin and anything else that speaks WCS.
+
+`insert_into_fits` copies the frame with the solution in its own header. The
+image data is untouched and keywords unrelated to pointing are kept, but any
+describing a *previous* solution are dropped -- a stale `CROTA` beside a fresh
+`CD` matrix is worse than either alone. Passing the source path as the
+destination rewrites the frame, and it is replaced only once the new file is
+complete. From the command line that is `--wcs` and `--embed`:
+
+```sh
+lost-in-space solve frame.fit --wcs           # writes frame.wcs
+lost-in-space solve frame.fit --embed out.fit # a copy carrying its own WCS
+```
 
 `detect_stars_from_fits_image_hdu` handles both Bayer and monochrome frames.
 For anything already decoded -- a PNG or TIFF export -- use
@@ -133,7 +147,7 @@ collecting enough coincidences to look convincing.
 
 ## Status
 
-Blind and relative solving both work and are covered by 189 tests, including
+Blind and relative solving both work and are covered by 198 tests, including
 end-to-end solves of real frames and simulated ones across a range of field
 sizes, mirrored optics, saturated stars and missing detections.
 

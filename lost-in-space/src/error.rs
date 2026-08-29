@@ -30,6 +30,9 @@ pub enum Error {
     #[error("Io error: {0}")]
     Io(#[from] std::io::Error),
 
+    #[error("File is not a FITS file")]
+    NotAFitsFile,
+
     #[error("File is not a lost-in-space index")]
     NotAnIndexFile,
 

@@ -260,3 +260,296 @@ fn the_sidecar_is_a_whole_number_of_fits_blocks() {
     assert!(text.contains("END     "), "no END card");
     assert!(text.contains("'RA---TAN'"), "no CTYPE1 in the sidecar");
 }
+
+/// `AP`/`BP` take an undistorted pixel back to a measured one. They are a fit
+/// rather than a rearrangement -- the inverse of a polynomial is not one -- so
+/// what matters is how closely they undo the forward terms over the frame.
+#[test]
+fn the_inverse_sip_terms_undo_the_forward_ones() {
+    let header = wcs_at(200.0, 12.0, 15.0)
+        .with_distortion(distortion_centred_on([1000.0, 800.0]))
+        .to_fits()
+        .expect("header builds")
+        .with_inverse_sip(2000, 1600);
+
+    let (_, ap, bp) = header.inverse_sip.as_ref().expect("inverse terms");
+    assert!(!ap.is_empty() && !bp.is_empty());
+    assert!(
+        ap.iter().any(|((p, q), _)| p + q < 2),
+        "the inverse should carry its constant and linear parts"
+    );
+
+    let error = header.inverse_sip_error(2000, 1600);
+    assert!(error < 0.01, "the inverse is out by {error} pixels");
+}
+
+#[test]
+fn a_frame_with_no_distortion_has_no_inverse_terms() {
+    let header = wcs_at(200.0, 12.0, 0.0)
+        .to_fits()
+        .expect("header builds")
+        .with_inverse_sip(2000, 1600);
+    assert!(header.inverse_sip.is_none());
+    assert_eq!(header.inverse_sip_error(2000, 1600), 0.0);
+}
+
+#[test]
+fn the_inverse_cards_are_well_formed() {
+    let header = wcs_at(200.0, 12.0, 15.0)
+        .with_distortion(distortion_centred_on([1000.0, 800.0]))
+        .to_fits()
+        .expect("header builds")
+        .with_inverse_sip(2000, 1600);
+
+    let keywords: Vec<String> = header.cards().iter().map(|c| c.keyword.clone()).collect();
+    assert!(keywords.contains(&"AP_ORDER".to_string()));
+    assert!(keywords.contains(&"BP_ORDER".to_string()));
+    for card in header.cards() {
+        assert_eq!(card.to_card_string().len(), 80, "{}", card.keyword);
+        assert!(card.keyword.len() <= 8, "{} is too long", card.keyword);
+    }
+}
+
+/// A minimal FITS file: `cards` in the primary header, then `data` bytes.
+fn synthetic_fits(cards: &[&str], data: &[u8]) -> Vec<u8> {
+    let mut header = String::new();
+    for card in cards {
+        header.push_str(&format!("{card:<80}"));
+    }
+    header.push_str(&format!("{:<80}", "END"));
+    header.push_str(&" ".repeat((2880 - header.len() % 2880) % 2880));
+
+    let mut bytes = header.into_bytes();
+    bytes.extend_from_slice(data);
+    bytes.extend(std::iter::repeat_n(0u8, (2880 - data.len() % 2880) % 2880));
+    bytes
+}
+
+fn solved_header() -> FitsWcs {
+    wcs_at(200.0, 12.0, 15.0)
+        .with_distortion(distortion_centred_on([1000.0, 800.0]))
+        .to_fits()
+        .expect("header builds")
+        .with_image_size(2000, 1600)
+        .with_inverse_sip(2000, 1600)
+}
+
+fn cards_of(bytes: &[u8]) -> Vec<String> {
+    let text = String::from_utf8(bytes.to_vec()).expect("ASCII header");
+    let mut cards = Vec::new();
+    for start in (0..text.len()).step_by(80) {
+        let card = &text[start..start + 80];
+        if card.starts_with("END     ") {
+            break;
+        }
+        cards.push(card.to_string());
+    }
+    cards
+}
+
+fn keyword_of(card: &str) -> &str {
+    card[..8].trim_end()
+}
+
+#[test]
+fn embedding_leaves_the_image_data_alone() {
+    let data: Vec<u8> = (0..5000u32).map(|value| (value % 251) as u8).collect();
+    let source = synthetic_fits(
+        &[
+            "SIMPLE  =                    T",
+            "BITPIX  =                    8",
+            "NAXIS   =                    2",
+            "NAXIS1  =                  100",
+            "NAXIS2  =                   50",
+        ],
+        &data,
+    );
+
+    let updated = solved_header()
+        .insert_into_fits_bytes(&source)
+        .expect("insertion succeeds");
+
+    assert_eq!(updated.len() % 2880, 0, "not a whole number of blocks");
+    // The data begins in the block after the one holding END, wherever the
+    // added keywords have pushed that to.
+    let end_at = (0..updated.len())
+        .step_by(80)
+        .find(|start| updated[*start..*start + 8] == *b"END     ")
+        .expect("END card");
+    let payload = &updated[(end_at / 2880 + 1) * 2880..];
+    assert!(
+        payload.starts_with(&data),
+        "the image data did not survive the rewrite"
+    );
+}
+
+/// A stale keyword left behind would be read alongside the new solution and
+/// contradict it, which is worse than either alone.
+#[test]
+fn embedding_clears_out_a_previous_solution() {
+    let source = synthetic_fits(
+        &[
+            "SIMPLE  =                    T",
+            "BITPIX  =                    8",
+            "NAXIS   =                    0",
+            "CTYPE1  = 'RA---TAN'",
+            "CRVAL1  =                 12.5",
+            "CRVAL2  =                 -3.5",
+            "CRPIX1  =                500.0",
+            "CDELT1  =              -0.0003",
+            "CROTA2  =                 17.0",
+            "PC1_1   =                  1.0",
+            "A_ORDER =                    2",
+            "A_2_0   =             1.23E-06",
+            "EQUINOX =               2000.0",
+            "INSTRUME= 'Some Camera'",
+            "OBJECT  = 'M42'",
+        ],
+        &[],
+    );
+
+    let updated = solved_header()
+        .insert_into_fits_bytes(&source)
+        .expect("insertion succeeds");
+    let cards = cards_of(&updated);
+    let keywords: Vec<&str> = cards.iter().map(|card| keyword_of(card)).collect();
+
+    for stale in ["CDELT1", "CROTA2", "PC1_1", "EQUINOX"] {
+        assert!(!keywords.contains(&stale), "{stale} was left behind");
+    }
+    // The old second-order fit must not linger beside a new third-order one.
+    assert_eq!(
+        keywords.iter().filter(|k| **k == "A_ORDER").count(),
+        1,
+        "A_ORDER appears more than once"
+    );
+    assert!(
+        !cards.iter().any(|card| card.contains("1.23E-06")),
+        "an old SIP coefficient survived"
+    );
+    assert!(
+        !cards.iter().any(|card| card.contains("12.5")),
+        "the old CRVAL1 survived"
+    );
+
+    // Everything that was not about pointing stays exactly as it was.
+    for kept in ["INSTRUME", "OBJECT", "SIMPLE", "BITPIX", "NAXIS"] {
+        assert!(keywords.contains(&kept), "{kept} was lost");
+    }
+    assert_eq!(
+        keywords.iter().filter(|k| **k == "CRVAL1").count(),
+        1,
+        "CRVAL1 appears more than once"
+    );
+}
+
+#[test]
+fn embedding_keeps_the_frames_own_observation_time() {
+    let source = synthetic_fits(
+        &[
+            "SIMPLE  =                    T",
+            "BITPIX  =                    8",
+            "NAXIS   =                    0",
+            "DATE-OBS= '2025-11-17T17:51:27.733376'",
+        ],
+        &[],
+    );
+
+    let updated = solved_header()
+        .with_date_obs("2020-01-01T00:00:00.000")
+        .insert_into_fits_bytes(&source)
+        .expect("insertion succeeds");
+    let cards = cards_of(&updated);
+
+    assert_eq!(
+        cards
+            .iter()
+            .filter(|card| keyword_of(card) == "DATE-OBS")
+            .count(),
+        1,
+        "DATE-OBS was duplicated"
+    );
+    assert!(
+        cards.iter().any(|card| card.contains("733376")),
+        "the frame's own DATE-OBS was overwritten"
+    );
+}
+
+/// A frame with a date but no modified Julian date should gain the one it
+/// lacks, rather than being skipped because the other was there.
+#[test]
+fn embedding_adds_a_missing_julian_date() {
+    let source = synthetic_fits(
+        &[
+            "SIMPLE  =                    T",
+            "BITPIX  =                    8",
+            "NAXIS   =                    0",
+            "DATE-OBS= '2025-11-17T17:51:27.733376'",
+        ],
+        &[],
+    );
+
+    let updated = solved_header()
+        .with_date_obs("2020-01-01T00:00:00.000")
+        .with_mjd_obs(60996.744)
+        .insert_into_fits_bytes(&source)
+        .expect("insertion succeeds");
+
+    assert!(
+        cards_of(&updated)
+            .iter()
+            .any(|card| keyword_of(card) == "MJD-OBS"),
+        "MJD-OBS was not added"
+    );
+}
+
+#[test]
+fn something_that_is_not_a_fits_file_is_refused() {
+    assert!(
+        solved_header()
+            .insert_into_fits_bytes(b"not a fits file")
+            .is_err()
+    );
+    // Well-formed enough to start, but with no END card to find.
+    let truncated = vec![b' '; 2880 * 2];
+    let mut truncated = truncated;
+    truncated[..6].copy_from_slice(b"SIMPLE");
+    assert!(solved_header().insert_into_fits_bytes(&truncated).is_err());
+}
+
+#[test]
+fn embedding_writes_the_frame_atomically() {
+    let directory = std::env::temp_dir().join("lost-in-space-embed-test");
+    std::fs::create_dir_all(&directory).expect("temp directory");
+    let frame = directory.join("frame.fit");
+
+    let source = synthetic_fits(
+        &[
+            "SIMPLE  =                    T",
+            "BITPIX  =                    8",
+            "NAXIS   =                    0",
+            "OBJECT  = 'M42'",
+        ],
+        &[],
+    );
+    std::fs::write(&frame, &source).expect("frame written");
+
+    // Source and destination the same file: the frame is rewritten in place.
+    solved_header()
+        .insert_into_fits(&frame, &frame)
+        .expect("insertion succeeds");
+
+    let updated = std::fs::read(&frame).expect("frame reads back");
+    let keywords: Vec<String> = cards_of(&updated)
+        .iter()
+        .map(|card| keyword_of(card).to_string())
+        .collect();
+    assert!(keywords.contains(&"CRVAL1".to_string()));
+    assert!(keywords.contains(&"OBJECT".to_string()));
+    assert!(
+        !directory.join("frame.wcs-tmp").exists(),
+        "the temporary file was left behind"
+    );
+
+    std::fs::remove_dir_all(&directory).ok();
+}

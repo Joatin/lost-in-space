@@ -198,6 +198,7 @@ impl Solution {
             self.wcs
                 .to_fits()?
                 .with_image_size(width, height)
+                .with_inverse_sip(width, height)
                 .with_residual_arcsec(self.rms_arcsec)
                 .with_history(format!(
                     "Solved by lost-in-space {}",

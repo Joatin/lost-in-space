@@ -34,14 +34,19 @@
 //! `CRPIX`, so the coefficients are rescaled and, if the two references differ,
 //! re-expanded about `CRPIX`.
 //!
-//! # What is not written
+//! # The inverse terms
 //!
-//! The `AP`/`BP` inverse SIP coefficients. [`Distortion`] inverts by iteration
-//! rather than by polynomial, so there is nothing to copy out; readers that
-//! need the inverse invert the forward terms themselves, as astropy does.
+//! SIP also carries `AP`/`BP`, a polynomial approximation of the inverse, used
+//! by anything going from sky to pixel. [`Distortion`] inverts by iteration and
+//! so has none to copy out, and they are fitted instead -- see
+//! [`FitsWcs::with_inverse_sip`], which the solver applies for you. Unlike the
+//! forward terms these do carry constant and linear parts, which the convention
+//! expects of them.
 
 use std::fmt;
 use std::path::Path;
+
+use crate::primitives::linear_system::solve_symmetric;
 
 use super::distortion::Distortion;
 use super::wcs::Wcs;
@@ -148,12 +153,19 @@ pub struct FitsWcs {
     pub cd: [[f64; 2]; 2],
     /// `A_ORDER`/`B_ORDER` and the `A_p_q`/`B_p_q` terms, in pixels.
     pub sip: Option<(usize, SipAxis, SipAxis)>,
+    /// `AP_ORDER`/`BP_ORDER` and the `AP_p_q`/`BP_p_q` inverse terms.
+    pub inverse_sip: Option<(usize, SipAxis, SipAxis)>,
     /// `IMAGEW`/`IMAGEH`, so a reader knows what the solution covers.
     pub image_size: Option<(u32, u32)>,
     /// `CRDER1`/`CRDER2`: the solution's own uncertainty, in degrees.
     pub coordinate_error_degrees: Option<f64>,
     /// `DATE-OBS`, copied through from the frame if it had one.
     pub date_obs: Option<String>,
+    /// `MJD-OBS`: the same moment as a modified Julian date.
+    ///
+    /// Readers derive it from `DATE-OBS` when it is missing, and say so;
+    /// writing it saves them the guess.
+    pub mjd_obs: Option<f64>,
     /// `HISTORY` lines recording how the solution was arrived at.
     pub history: Vec<String>,
 }
@@ -175,6 +187,117 @@ impl FitsWcs {
     pub fn with_date_obs(mut self, date_obs: impl Into<String>) -> Self {
         self.date_obs = Some(date_obs.into());
         self
+    }
+
+    /// Records the same moment as a modified Julian date.
+    pub fn with_mjd_obs(mut self, mjd: f64) -> Self {
+        self.mjd_obs = Some(mjd);
+        self
+    }
+
+    /// Fits the `AP`/`BP` terms that take an undistorted pixel back to a
+    /// measured one, over an image of this size.
+    ///
+    /// The forward terms alone describe the distortion completely, and a reader
+    /// that wants the inverse can iterate them -- astropy does, and says so in
+    /// a warning every time. Supplying the inverse silences that and saves the
+    /// iteration, which matters for anything projecting a whole catalogue.
+    ///
+    /// A no-op when there is no distortion to invert. The fit spans the image,
+    /// so it is accurate over the frame and says nothing about points outside
+    /// it.
+    pub fn with_inverse_sip(mut self, width: u32, height: u32) -> Self {
+        self.inverse_sip = self.fit_inverse_sip(width, height);
+        self
+    }
+
+    /// The largest error in the fitted inverse over the image, in pixels.
+    ///
+    /// Zero when there is no distortion. Worth checking rather than assuming:
+    /// a polynomial inverse of a polynomial is an approximation, and how good
+    /// one depends on how strong the distortion is.
+    pub fn inverse_sip_error(&self, width: u32, height: u32) -> f64 {
+        let (Some((_, a, b)), Some((_, ap, bp))) = (&self.sip, &self.inverse_sip) else {
+            return 0.0;
+        };
+
+        let mut worst: f64 = 0.0;
+        for (u, v) in self.sample_grid(width, height) {
+            // Forward to the undistorted offsets, back through the inverse.
+            let ideal_u = u + polynomial(a, u, v);
+            let ideal_v = v + polynomial(b, u, v);
+            let back_u = ideal_u + polynomial(ap, ideal_u, ideal_v);
+            let back_v = ideal_v + polynomial(bp, ideal_u, ideal_v);
+            worst = worst.max((back_u - u).hypot(back_v - v));
+        }
+        worst
+    }
+
+    /// Pixel offsets from `CRPIX` on a grid spanning the image.
+    fn sample_grid(&self, width: u32, height: u32) -> Vec<(f64, f64)> {
+        const STEPS: usize = 24;
+        let (width, height) = (f64::from(width), f64::from(height));
+        (0..=STEPS)
+            .flat_map(move |i| {
+                (0..=STEPS).map(move |j| {
+                    (
+                        (width - 1.0) * i as f64 / STEPS as f64 + 1.0 - self.reference_pixel[0],
+                        (height - 1.0) * j as f64 / STEPS as f64 + 1.0 - self.reference_pixel[1],
+                    )
+                })
+            })
+            .collect()
+    }
+
+    fn fit_inverse_sip(&self, width: u32, height: u32) -> Option<(usize, SipAxis, SipAxis)> {
+        let (order, a, b) = self.sip.as_ref()?;
+        let order = *order;
+
+        // Every term up to the forward order. The inverse of a polynomial is
+        // not a polynomial, so this is a fit rather than a rearrangement -- and
+        // unlike the forward terms it wants its constant and linear parts,
+        // which is where the bulk of the correction sits.
+        let exponents: Vec<(u32, u32)> = (0..=order)
+            .flat_map(|p| (0..=order).map(move |q| (p as u32, q as u32)))
+            .filter(|(p, q)| (p + q) as usize <= order)
+            .collect();
+        let terms = exponents.len();
+
+        let mut normal = vec![vec![0.0f64; terms]; terms];
+        let mut rhs_x = vec![0.0f64; terms];
+        let mut rhs_y = vec![0.0f64; terms];
+        let mut row = vec![0.0f64; terms];
+
+        for (u, v) in self.sample_grid(width, height) {
+            // The undistorted offsets this measured pixel maps to. Fitting the
+            // way back from those is exactly what AP and BP describe.
+            let ideal_u = u + polynomial(a, u, v);
+            let ideal_v = v + polynomial(b, u, v);
+
+            for (slot, (p, q)) in exponents.iter().enumerate() {
+                row[slot] = ideal_u.powi(*p as i32) * ideal_v.powi(*q as i32);
+            }
+            for i in 0..terms {
+                for j in 0..terms {
+                    normal[i][j] += row[i] * row[j];
+                }
+                rhs_x[i] += row[i] * (u - ideal_u);
+                rhs_y[i] += row[i] * (v - ideal_v);
+            }
+        }
+
+        let solved_x = solve_symmetric(&normal, &rhs_x)?;
+        let solved_y = solve_symmetric(&normal, &rhs_y)?;
+
+        let collect = |solved: &[f64]| -> SipAxis {
+            exponents
+                .iter()
+                .zip(solved)
+                .filter(|(_, coefficient)| **coefficient != 0.0)
+                .map(|(exponents, coefficient)| (*exponents, *coefficient))
+                .collect()
+        };
+        Some((order, collect(&solved_x), collect(&solved_y)))
     }
 
     /// Adds a `HISTORY` line.
@@ -246,6 +369,25 @@ impl FitsWcs {
             }
         }
 
+        if let Some((order, ap, bp)) = &self.inverse_sip {
+            cards.push(Card::integer(
+                "AP_ORDER",
+                *order as i64,
+                "SIP inverse order, x axis",
+            ));
+            for ((p, q), coefficient) in ap {
+                cards.push(Card::number(format!("AP_{p}_{q}"), *coefficient, ""));
+            }
+            cards.push(Card::integer(
+                "BP_ORDER",
+                *order as i64,
+                "SIP inverse order, y axis",
+            ));
+            for ((p, q), coefficient) in bp {
+                cards.push(Card::number(format!("BP_{p}_{q}"), *coefficient, ""));
+            }
+        }
+
         if let Some(error) = self.coordinate_error_degrees {
             cards.push(Card::number("CRDER1", error, "RA uncertainty, deg"));
             cards.push(Card::number("CRDER2", error, "Dec uncertainty, deg"));
@@ -264,6 +406,9 @@ impl FitsWcs {
         }
         if let Some(date) = &self.date_obs {
             cards.push(Card::text("DATE-OBS", date, "start of exposure"));
+        }
+        if let Some(mjd) = self.mjd_obs {
+            cards.push(Card::number("MJD-OBS", mjd, "start of exposure, MJD"));
         }
         for line in &self.history {
             cards.push(Card::new("HISTORY", String::new(), line.clone()));
@@ -361,9 +506,11 @@ impl Wcs {
             reference_pixel: [x0 + 1.0, y0 + 1.0],
             cd,
             sip: self.distortion().and_then(|model| sip_terms(model, x0, y0)),
+            inverse_sip: None,
             image_size: None,
             coordinate_error_degrees: None,
             date_obs: None,
+            mjd_obs: None,
             history: Vec::new(),
         })
     }
@@ -475,10 +622,152 @@ fn shift_of(pixels: f64, scale: f64, negligible: f64) -> f64 {
     }
 }
 
+/// Evaluates one axis's SIP polynomial.
+fn polynomial(terms: &SipAxis, u: f64, v: f64) -> f64 {
+    terms
+        .iter()
+        .map(|((p, q), coefficient)| coefficient * u.powi(*p as i32) * v.powi(*q as i32))
+        .sum()
+}
+
 fn binomial(n: usize, k: usize) -> u64 {
     let mut result = 1u64;
     for step in 0..k.min(n - k) {
         result = result * (n - step) as u64 / (step as u64 + 1);
     }
     result
+}
+
+/// Keywords describing where a frame points, which a new solution replaces.
+///
+/// Anything left behind would be read alongside ours and contradict it. The
+/// alternative conventions matter as much as the one being written: a stale
+/// `CDELT`, `PC` or `CROTA` next to a fresh `CD` matrix is exactly the kind of
+/// half-updated header that produces a plausible wrong answer.
+const REPLACED_KEYWORDS: &[&str] = &[
+    "WCSAXES", "CTYPE", "CRVAL", "CRPIX", "CUNIT", "CDELT", "CROTA", "CD1_", "CD2_", "PC1_",
+    "PC2_", "CRDER", "RADESYS", "RADECSYS", "EQUINOX", "LONPOLE", "LATPOLE", "IMAGEW", "IMAGEH",
+    "A_ORDER", "B_ORDER", "AP_ORDE", "BP_ORDE", "A_DMAX", "B_DMAX",
+];
+
+/// Whether a header card is one this solution supersedes.
+fn is_replaced(keyword: &str) -> bool {
+    // The SIP coefficients themselves: `A_2_0`, `BP_1_1` and so on. Matching by
+    // shape rather than by listing them, since which exist depends on the order
+    // the previous solver chose.
+    let sip_coefficient = |name: &str| {
+        let Some(rest) = name
+            .strip_prefix("AP_")
+            .or_else(|| name.strip_prefix("BP_"))
+            .or_else(|| name.strip_prefix("A_"))
+            .or_else(|| name.strip_prefix("B_"))
+        else {
+            return false;
+        };
+        let mut parts = rest.split('_');
+        matches!(
+            (parts.next(), parts.next(), parts.next()),
+            (Some(p), Some(q), None)
+                if !p.is_empty()
+                    && !q.is_empty()
+                    && p.bytes().all(|b| b.is_ascii_digit())
+                    && q.bytes().all(|b| b.is_ascii_digit())
+        )
+    };
+
+    REPLACED_KEYWORDS.contains(&keyword)
+        || sip_coefficient(keyword)
+        // CTYPE1, CRVAL2 and the rest: a listed stem plus an axis number.
+        || REPLACED_KEYWORDS.iter().any(|stem| {
+            keyword
+                .strip_prefix(stem)
+                .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()))
+        })
+}
+
+impl FitsWcs {
+    /// Writes `source` to `destination` with this solution in its header.
+    ///
+    /// The image data is copied through untouched; only the primary header
+    /// changes. Any keywords describing a previous solution are dropped first,
+    /// so the result cannot end up half-updated -- a stale `CROTA` beside a
+    /// fresh `CD` matrix is worse than either alone.
+    ///
+    /// `destination` may be `source`, in which case the frame is replaced once
+    /// the new one is complete, never partially overwritten in place.
+    ///
+    /// Prefer [`FitsWcs::write_sidecar`] where a `.wcs` file will do. This
+    /// rewrites the whole file, which for a frame of any size is real work, and
+    /// it is the original that is at stake if anything goes wrong.
+    pub fn insert_into_fits(&self, source: &Path, destination: &Path) -> crate::Result<()> {
+        let original = std::fs::read(source)?;
+        let updated = self.insert_into_fits_bytes(&original)?;
+
+        // Write beside the destination and rename over it, so a frame is either
+        // the old one or the new one and never a half-written mixture -- which
+        // matters most in the case this is meant to support, where the two
+        // paths are the same file.
+        let temporary = destination.with_extension("wcs-tmp");
+        std::fs::write(&temporary, updated)?;
+        std::fs::rename(&temporary, destination)?;
+        Ok(())
+    }
+
+    /// [`FitsWcs::insert_into_fits`], on bytes already in hand.
+    pub fn insert_into_fits_bytes(&self, original: &[u8]) -> crate::Result<Vec<u8>> {
+        const BLOCK: usize = 2880;
+        const CARD: usize = 80;
+
+        if original.len() < BLOCK || !original.starts_with(b"SIMPLE") {
+            return Err(crate::Error::NotAFitsFile);
+        }
+
+        // The primary header runs in whole blocks up to and including the one
+        // holding END.
+        let mut kept: Vec<String> = Vec::new();
+        let mut end = None;
+        // Only whole blocks: a truncated file must be refused, not read off
+        // the end of.
+        'blocks: for block in (0..original.len().saturating_sub(BLOCK - 1)).step_by(BLOCK) {
+            for start in (block..block + BLOCK).step_by(CARD) {
+                let card = std::str::from_utf8(&original[start..start + CARD])
+                    .map_err(|_| crate::Error::NotAFitsFile)?;
+                let keyword = card[..8].trim_end();
+                if keyword == "END" {
+                    end = Some(block + BLOCK);
+                    break 'blocks;
+                }
+                if !is_replaced(keyword) {
+                    kept.push(card.to_string());
+                }
+            }
+        }
+        let Some(data_starts_at) = end else {
+            return Err(crate::Error::NotAFitsFile);
+        };
+
+        // The frame's own timekeeping stays as it is: ours was usually copied
+        // from it, and two DATE-OBS cards in one header is worse than either.
+        // Each keyword is judged on its own -- a frame carrying DATE-OBS but no
+        // MJD-OBS should still gain the one it lacks.
+        let already_present =
+            |keyword: &str| kept.iter().any(|card| card[..8].trim_end() == keyword);
+
+        let mut header: String = kept.concat();
+        for card in self.cards() {
+            let duplicate = matches!(card.keyword.as_str(), "DATE-OBS" | "MJD-OBS")
+                && already_present(&card.keyword);
+            if duplicate {
+                continue;
+            }
+            header.push_str(&card.to_card_string());
+        }
+        header.push_str(&format!("{:<80}", "END"));
+        let padding = (BLOCK - header.len() % BLOCK) % BLOCK;
+        header.push_str(&" ".repeat(padding));
+
+        let mut updated = header.into_bytes();
+        updated.extend_from_slice(&original[data_starts_at..]);
+        Ok(updated)
+    }
 }
