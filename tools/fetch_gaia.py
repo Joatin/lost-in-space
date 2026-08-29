@@ -50,7 +50,13 @@ SERVICES = {
     "esa": ("https://gea.esac.esa.int/tap-server/tap/sync", "gaiadr3.gaia_source"),
 }
 
-COLUMNS = "source_id,ra,dec,phot_g_mean_mag,pmra,pmdec"
+# Appended rather than inserted: the reader matches columns by name, but a
+# chunk fetched before BP and RP were asked for should still line up if anything
+# ever reads it positionally.
+COLUMNS = (
+    "source_id,ra,dec,phot_g_mean_mag,pmra,pmdec"
+    ",phot_bp_mean_mag,phot_rp_mean_mag"
+)
 
 
 class TooExpensive(Exception):

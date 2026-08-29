@@ -783,6 +783,8 @@ mod tests {
                 mag: rng.random_range(2.0..16.0),
                 pm_ra_cos_dec: 0.0,
                 pm_dec: 0.0,
+                bp_mag: None,
+                rp_mag: None,
             })
             .collect()
     }

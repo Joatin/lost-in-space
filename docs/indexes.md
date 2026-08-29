@@ -107,6 +107,42 @@ Useful flags:
   range of field sizes
 - `--near RA DEC RADIUS` — restrict to a cone, for quick experiments
 
+## What the chunks hold
+
+`fetch_gaia.py` asks Gaia for the columns an index needs, plus the two
+photometry bands:
+
+| column | used for |
+|---|---|
+| `source_id` | the identifier a solved star can be looked up by |
+| `ra`, `dec` | position at J2016.0 |
+| `phot_g_mean_mag` | the magnitude the index is cut and thinned by |
+| `pmra`, `pmdec` | proper motion, propagated to `--epoch` |
+| `phot_bp_mean_mag`, `phot_rp_mean_mag` | colour |
+
+The index itself stores position and G magnitude only, so BP and RP are not
+available at solve time. They are there for code that reads a catalogue
+directly, through
+[`read_gaia_csv`](https://docs.rs/lost-in-space/latest/lost_in_space/catalog/fn.read_gaia_csv.html):
+
+```rust
+for star in read_gaia_csv(BufReader::new(GzDecoder::new(File::open(chunk)?)))? {
+    if let (Some(bp), Some(rp)) = (star.bp_mag, star.rp_mag) {
+        // BP - RP is the usual stand-in for temperature.
+    }
+}
+```
+
+Gaia leaves BP and RP empty for a fair share of faint sources — they need a
+usable low-resolution spectrum, which is not always there — so both are
+`Option<f32>`. A missing one stays missing rather than becoming zero, which
+would read as an extraordinarily bright star.
+
+Chunks are matched by column *name*, so a directory holding a mixture fetched
+before and after the photometry columns were added reads correctly; the older
+ones simply carry no colour. Re-fetching is the only way to add colour to
+chunks already on disk, and that means downloading the catalogue again.
+
 ## Where they live
 
 `lost-in-space` looks for indexes in, in order:

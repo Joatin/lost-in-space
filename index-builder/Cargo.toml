@@ -12,3 +12,6 @@ flate2 = "1.0"
 rayon = "1.11"
 indicatif-log-bridge = "0.2"
 simplelog = "0.12.2"
+
+[dev-dependencies]
+tempfile = "3"

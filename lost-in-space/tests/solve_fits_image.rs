@@ -63,6 +63,8 @@ fn index() -> &'static SkyIndex {
                     mag: star.magnitude,
                     pm_ra_cos_dec: 0.0,
                     pm_dec: 0.0,
+                    bp_mag: None,
+                    rp_mag: None,
                 })
                 .collect();
 

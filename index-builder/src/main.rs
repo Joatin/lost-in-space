@@ -5,7 +5,7 @@
 //! carries no proper motions.
 
 use std::fs::File;
-use std::io::{BufRead, BufReader};
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -13,6 +13,7 @@ use clap::Parser;
 use flate2::read::GzDecoder;
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use indicatif_log_bridge::LogWrapper;
+use lost_in_space::catalog::read_gaia_csv;
 use lost_in_space::index::{
     IndexOptions, LayerOptions, RawStar, SkyIndex, StarTableOptions, build_index, plan_depths,
 };
@@ -279,47 +280,8 @@ fn read_csv_directory(
 }
 
 /// Parses one gzipped CSV chunk.
-///
-/// Hand-parsed rather than run through a CSV crate: the columns are fixed and
-/// known, there are no quoted fields, and this is 78 million rows -- the parse
-/// is a measurable part of the build.
 fn read_csv_chunk(path: &Path) -> lost_in_space::Result<Vec<RawStar>> {
-    let reader = BufReader::new(GzDecoder::new(File::open(path)?));
-    let mut stars = Vec::new();
-
-    for (number, line) in reader.lines().enumerate() {
-        let line = line?;
-        if number == 0 || line.is_empty() {
-            continue; // header, or the trailing newline
-        }
-
-        let mut fields = line.split(',');
-        let mut next = || fields.next().unwrap_or("");
-
-        let id = next().trim().parse::<u64>().unwrap_or(0);
-        let (Ok(ra), Ok(dec)) = (next().trim().parse::<f64>(), next().trim().parse::<f64>()) else {
-            continue; // a row without a position is of no use
-        };
-        let Ok(mag) = next().trim().parse::<f32>() else {
-            continue;
-        };
-
-        // Proper motions are absent for a good fraction of Gaia sources;
-        // treating a missing value as zero motion is the right default.
-        let pm_ra_cos_dec = next().trim().parse::<f32>().unwrap_or(0.0);
-        let pm_dec = next().trim().parse::<f32>().unwrap_or(0.0);
-
-        stars.push(RawStar {
-            id,
-            ra_deg: ra,
-            dec_deg: dec,
-            mag,
-            pm_ra_cos_dec,
-            pm_dec,
-        });
-    }
-
-    Ok(stars)
+    read_gaia_csv(BufReader::new(GzDecoder::new(File::open(path)?)))
 }
 
 /// Reads the Gaia FITS asset. Positions only -- it carries no proper motions.
@@ -336,6 +298,41 @@ fn read_fits(path: &Path) -> lost_in_space::Result<Vec<RawStar>> {
             mag: star.magnitude,
             pm_ra_cos_dec: 0.0,
             pm_dec: 0.0,
+            bp_mag: None,
+            rp_mag: None,
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    /// The chunks on disk are gzipped, which is this wrapper's whole job; the
+    /// parsing itself is tested in the library.
+    #[test]
+    fn reads_a_gzipped_chunk() {
+        let mut file = tempfile::Builder::new()
+            .suffix(".csv.gz")
+            .tempfile()
+            .expect("temp file");
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        encoder
+            .write_all(
+                concat!(
+                    "source_id,ra,dec,phot_g_mean_mag,pmra,pmdec,phot_bp_mean_mag,phot_rp_mean_mag\n",
+                    "1576683529448755328,193.508178,55.959784,1.731607,,,2.4691198,2.1307526\n",
+                )
+                .as_bytes(),
+            )
+            .expect("compress");
+        file.write_all(&encoder.finish().expect("finish"))
+            .expect("write");
+        file.flush().expect("flush");
+
+        let stars = read_csv_chunk(file.path()).expect("chunk parses");
+        assert_eq!(stars.len(), 1);
+        assert!((stars[0].bp_mag.expect("bp") - 2.4691198).abs() < 1e-6);
+    }
 }

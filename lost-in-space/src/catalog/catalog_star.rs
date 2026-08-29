@@ -13,9 +13,32 @@ pub struct CatalogStar {
     pub ra_dec: RaDec<f64>,
     /// Gaia G magnitude, or whatever band the catalogue records.
     pub magnitude: f32,
+    /// Mean magnitude in Gaia's blue photometer band, where the catalogue has
+    /// one.
+    ///
+    /// `None` for a good share of faint sources: BP and RP are measured from a
+    /// low-resolution spectrum, which Gaia does not always have. Kept absent
+    /// rather than zeroed, since a magnitude of zero reads as a very bright
+    /// star and would be believed.
+    #[serde(default)]
+    pub bp_magnitude: Option<f32>,
+    /// Mean magnitude in Gaia's red photometer band, where the catalogue has
+    /// one.
+    #[serde(default)]
+    pub rp_magnitude: Option<f32>,
 }
 
 impl CatalogStar {
+    /// The star's `BP - RP` colour index, where both magnitudes are known.
+    ///
+    /// The usual stand-in for temperature: small and negative is a hot blue
+    /// star, large and positive a cool red one. `None` when either magnitude is
+    /// missing, which is the honest answer -- there is no colour to report
+    /// rather than a colour of zero.
+    pub fn bp_rp(&self) -> Option<f32> {
+        Some(self.bp_magnitude? - self.rp_magnitude?)
+    }
+
     /// Compute angular distance between two RA/Dec points
     pub fn angular_distance(&self, center_ra_dec: RaDec<f64>) -> f64 {
         let delta_ra_dec = self.ra_dec - center_ra_dec;

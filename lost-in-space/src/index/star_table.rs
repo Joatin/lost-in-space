@@ -52,6 +52,14 @@ pub struct RawStar {
     pub pm_ra_cos_dec: f32,
     /// Proper motion in declination, in milliarcseconds per year.
     pub pm_dec: f32,
+    /// Mean magnitude in Gaia's blue photometer band, if the catalogue has one.
+    ///
+    /// `None` for a good share of faint sources: BP and RP need a spectrum, and
+    /// Gaia does not always have a usable one. Absent rather than zero, because
+    /// a magnitude of zero is a very bright star and would be believed.
+    pub bp_mag: Option<f32>,
+    /// Mean magnitude in Gaia's red photometer band, if the catalogue has one.
+    pub rp_mag: Option<f32>,
 }
 
 /// How to build a star table.
@@ -415,6 +423,8 @@ mod tests {
                 mag: rng.random_range(2.0..16.0),
                 pm_ra_cos_dec: rng.random_range(-50.0..50.0),
                 pm_dec: rng.random_range(-50.0..50.0),
+                bp_mag: None,
+                rp_mag: None,
             })
             .collect()
     }
@@ -591,6 +601,8 @@ mod tests {
             mag: 10.0,
             pm_ra_cos_dec: 4000.0,
             pm_dec: 0.0,
+            bp_mag: None,
+            rp_mag: None,
         };
 
         let moved = position_at_epoch(&star, 10.0);
@@ -618,6 +630,8 @@ mod tests {
             mag: 8.0,
             pm_ra_cos_dec: 1000.0,
             pm_dec: -1000.0,
+            bp_mag: None,
+            rp_mag: None,
         };
 
         let start = position_at_epoch(&star, 0.0);

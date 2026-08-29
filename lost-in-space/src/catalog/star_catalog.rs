@@ -33,6 +33,12 @@ struct GaiaCatalogEntry {
     pub ra: f64,
     pub dec: f64,
     pub phot_g_mean_mag: f32,
+    /// Absent from tables that were not written with photometry, and from
+    /// individual rows Gaia has no usable spectrum for.
+    #[serde(default)]
+    pub phot_bp_mean_mag: Option<f32>,
+    #[serde(default)]
+    pub phot_rp_mean_mag: Option<f32>,
 }
 
 impl StarCatalog {
@@ -109,6 +115,8 @@ impl StarCatalog {
                 .into_iter()
                 .map(|entry| CatalogStar {
                     id: entry.source_id,
+                    bp_magnitude: entry.phot_bp_mean_mag,
+                    rp_magnitude: entry.phot_rp_mean_mag,
                     ra_dec: RaDec {
                         ra: RightAscension::from_degrees(entry.ra),
                         dec: Declination::from_degrees(entry.dec),
@@ -179,6 +187,8 @@ mod tests {
                 },
                 id: 1,
                 magnitude: 10.0,
+                bp_magnitude: None,
+                rp_magnitude: None,
             },
             CatalogStar {
                 ra_dec: RaDec {
@@ -187,6 +197,8 @@ mod tests {
                 },
                 id: 2,
                 magnitude: 10.0,
+                bp_magnitude: None,
+                rp_magnitude: None,
             },
             CatalogStar {
                 ra_dec: RaDec {
@@ -195,6 +207,8 @@ mod tests {
                 },
                 id: 3,
                 magnitude: 10.0,
+                bp_magnitude: None,
+                rp_magnitude: None,
             },
         ]
     }
@@ -250,6 +264,8 @@ mod tests {
             },
             id,
             magnitude: 10.0,
+            bp_magnitude: None,
+            rp_magnitude: None,
         }
     }
 
@@ -354,6 +370,51 @@ mod tests {
     fn finds_the_nearest_star_across_the_seam() {
         let catalog = StarCatalog::new("seam", vec![star_at(359.9, 0.0, 1), star_at(90.0, 0.0, 2)]);
         assert_eq!(catalog.find_nearest_star(at(0.05, 0.0)).id, 1);
+    }
+
+    #[test]
+    fn a_colour_needs_both_magnitudes() {
+        let mut star = star_at(0.0, 0.0, 1);
+        assert_eq!(star.bp_rp(), None, "a star with neither has no colour");
+
+        star.bp_magnitude = Some(2.4691198);
+        assert_eq!(star.bp_rp(), None, "one magnitude is not a colour");
+
+        star.rp_magnitude = Some(2.1307526);
+        let colour = star.bp_rp().expect("both magnitudes give a colour");
+        assert!((colour - 0.3383672).abs() < 1e-6, "colour was {colour}");
+    }
+
+    /// A missing magnitude is `None` rather than NaN partly for this: serde_json
+    /// writes NaN as `null` and then refuses to read it back, so a catalogue
+    /// with NaN in it would not survive a round trip through JSON.
+    #[test]
+    fn a_star_survives_a_round_trip_through_json() {
+        let mut star = star_at(12.5, -3.25, 7);
+        star.bp_magnitude = Some(2.47);
+
+        let text = serde_json::to_string(&star).expect("serialises");
+        let back: CatalogStar = serde_json::from_str(&text).expect("deserialises");
+        assert_eq!(back, star);
+        assert_eq!(back.rp_magnitude, None);
+    }
+
+    /// Catalogues written before there was anywhere to put colour must still
+    /// read, without it.
+    #[test]
+    fn a_star_without_colour_fields_still_reads() {
+        // The shape a catalogue written before the colour fields existed has:
+        // the same JSON, with those two keys simply absent.
+        let mut object: serde_json::Value =
+            serde_json::to_value(star_at(12.5, -3.25, 7)).expect("serialises");
+        let map = object.as_object_mut().expect("an object");
+        map.remove("bp_magnitude");
+        map.remove("rp_magnitude");
+
+        let star: CatalogStar = serde_json::from_value(object).expect("deserialises");
+        assert_eq!(star.id, 7);
+        assert_eq!(star.bp_magnitude, None);
+        assert_eq!(star.rp_magnitude, None);
     }
 
     #[test]
