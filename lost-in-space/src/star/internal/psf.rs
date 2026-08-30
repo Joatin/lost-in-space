@@ -602,6 +602,12 @@ impl MoffatFit {
 }
 
 /// Fits an elliptical Moffat profile, starting from `seed`.
+///
+/// Not on the detection path any more: seeding the three-colour fit from the
+/// elliptical Gaussian directly proved both faster and more accurate, so this
+/// green-only stage was dropped. Kept because it is a correct and tested
+/// building block, and because that measurement comes from one camera.
+#[allow(dead_code)]
 pub fn fit_moffat(samples: &[Sample], seed: MoffatFit) -> Option<MoffatFit> {
     const PARAMETERS: usize = 8;
 
@@ -697,6 +703,7 @@ pub fn fit_moffat(samples: &[Sample], seed: MoffatFit) -> Option<MoffatFit> {
     moffat_plausible(&current, &seed).then_some(current)
 }
 
+#[allow(dead_code)]
 fn moffat_plausible(fit: &MoffatFit, seed: &MoffatFit) -> bool {
     if ![fit.x, fit.y, fit.a, fit.b, fit.c, fit.amplitude, fit.beta]
         .iter()

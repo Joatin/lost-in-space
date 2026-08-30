@@ -489,6 +489,17 @@ mod tests {
             let [xc, yc, xd, yd] = reference.values.map(f64::from);
             prop_assume!(margin(xc, yc) > 1e-3 && margin(xd, yd) > 1e-3);
 
+            // The two tie-breaks are knife edges of the same kind: which star
+            // is `C` and which is `D` (`x_c <= x_d`), and whether `A` and `B`
+            // are the way round they were given (`x_c + x_d <= 1`). A quad
+            // sitting on either can come back from the sky with the opposite
+            // labelling over a difference of a few parts in a million, and
+            // neither answer is wrong -- which is exactly why a lookup probes
+            // both, see [`QuadCode::probes`] and the test beneath it. Only
+            // quads clear of the edges are required to be invariant.
+            prop_assume!(xd - xc > 1e-3);
+            prop_assume!(1.0 - (xc + xd) > 1e-3);
+
             // Place the quad on the sky at (lon, lat), rotated by `roll`.
             let (sin_lon, cos_lon) = lon.sin_cos();
             let (sin_lat, cos_lat) = lat.sin_cos();

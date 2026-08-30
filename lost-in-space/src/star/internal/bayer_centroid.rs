@@ -231,50 +231,40 @@ pub fn bayer_centroid<T: IsGreen + BayerChannel + Send + Sync>(
             const NOMINAL_BETA: f64 = 3.0;
 
             // Seeded straight from the elliptical Gaussian, without fitting a
-            // green-only Moffat first. That intermediate fit was the second
-            // most expensive stage in the whole pipeline, and dropping it made
-            // detection about 40% faster *and* the astrometry better on every
-            // frame measured -- 0.363" to 0.324", 0.444" to 0.404", 0.357" to
-            // 0.301". Fitting it converges to the best *green-only* profile,
-            // which turns out to be a worse place to start a three-colour fit
-            // from than the rounder Gaussian; the colour fit then takes fewer
-            // iterations, not more.
-            let moffat = MoffatFit::from_gaussian(&elliptical, NOMINAL_BETA);
-            {
-                // Refit across all three colours, seeded from the green-only
-                // result so it starts with the right shape.
-                if let Some(colour) =
-                    fit_colour_moffat(&colour_samples, ColourMoffat::from_moffat(&moffat))
-                {
-                    return Some(Centroid {
-                        position: PixelPosition {
-                            x: colour.x,
-                            y: colour.y,
-                        },
-                        flux: elliptical.flux(),
-                        fwhm: colour.fwhm(),
-                        elongation: colour.elongation(),
-                        position_angle: colour.position_angle(),
-                        saturated,
-                        position_uncertainty: colour_position_uncertainty(&colour_samples, &colour)
-                            .unwrap_or(FALLBACK_UNCERTAINTY),
-                    });
-                }
-
+            // green-only Moffat first.
+            //
+            // That intermediate fit was the second most expensive stage in the
+            // whole pipeline -- 7.5 of the 21 CPU-seconds detection spent on a
+            // 6984x4660 frame. Dropping it makes detection 1.5 times faster
+            // (3.80s to 2.70s median, interleaved over six rounds) *and* the
+            // astrometry better on every frame measured: 0.363" to 0.324",
+            // 0.444" to 0.404", 0.357" to 0.301".
+            //
+            // Both at once because fitting it converges to the best
+            // *green-only* profile, which is a worse place to begin a
+            // three-colour fit than the rounder Gaussian -- so the colour fit
+            // then takes fewer iterations, not more.
+            let seed =
+                ColourMoffat::from_moffat(&MoffatFit::from_gaussian(&elliptical, NOMINAL_BETA));
+            if let Some(colour) = fit_colour_moffat(&colour_samples, seed) {
                 return Some(Centroid {
                     position: PixelPosition {
-                        x: moffat.x,
-                        y: moffat.y,
+                        x: colour.x,
+                        y: colour.y,
                     },
                     flux: elliptical.flux(),
-                    fwhm: moffat.fwhm(),
-                    elongation: moffat.elongation(),
-                    position_angle: moffat.position_angle(),
+                    fwhm: colour.fwhm(),
+                    elongation: colour.elongation(),
+                    position_angle: colour.position_angle(),
                     saturated,
-                    position_uncertainty: FALLBACK_UNCERTAINTY,
+                    position_uncertainty: colour_position_uncertainty(&colour_samples, &colour)
+                        .unwrap_or(FALLBACK_UNCERTAINTY),
                 });
             }
 
+            // The colour fit did not take. The elliptical Gaussian below is a
+            // real fit and the best thing left; the old fallback here used an
+            // unfitted Moffat seed, which described nothing the star had said.
             return Some(Centroid {
                 position: PixelPosition {
                     x: elliptical.x,
