@@ -1,4 +1,4 @@
-use crate::primitives::Centroid;
+use crate::primitives::{Centroid, PixelPosition};
 use crate::quad::internal::{CentroidMatch, refine_transform};
 use crate::quad::relative_plate::RelativePlate;
 use crate::quad::transform::Transform;
@@ -18,7 +18,11 @@ pub struct UnresolvedPlate {
     /// The quads found in this frame, each with its rotation-invariant code.
     pub quads: Vec<ImageQuad>,
     /// The quads' codes, indexed so another frame's can be looked up by shape.
-    pub quad_tree: ImmutableKdTree<f64, 4>,
+    ///
+    /// Private: this is a `kiddo` structure and nothing outside this module
+    /// reads it, so exposing it would tie the crate's public API to that
+    /// dependency's version for no benefit at all.
+    quad_tree: ImmutableKdTree<f64, 4>,
     /// Mean star size in the frame, in pixels.
     pub average_fwhm: f64,
     /// Width of the frame, in pixels.
@@ -30,10 +34,7 @@ pub struct UnresolvedPlate {
 /// Wraps a bare position as a centroid, for the transform fit.
 fn point_as_centroid(point: [f64; 2]) -> Centroid {
     Centroid {
-        position: latlong::TangentPosition {
-            x: point[0],
-            y: point[1],
-        },
+        position: PixelPosition::from(point),
         flux: 0.0,
         fwhm: 0.0,
         elongation: 1.0,

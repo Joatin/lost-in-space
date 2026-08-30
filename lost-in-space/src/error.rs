@@ -109,6 +109,33 @@ pub enum Error {
     #[error("The index directory contains no quad layers")]
     IndexHasNoLayers,
 
+    /// The index holds far more stars in this frame than solving it needs.
+    ///
+    /// Raised only when a scale hint says how much sky the frame covers. A
+    /// too-deep index does not fail, it grinds -- every hypothesis is verified
+    /// against every catalogue star in the field, and a blind solve tests
+    /// thousands of hypotheses. The fix is a shallower index, so saying so
+    /// beats a wait that looks like a hang.
+    ///
+    /// Raise or clear [`crate::solve::SolveOptions::max_stars_in_field`] to
+    /// attempt it anyway.
+    #[error(
+        "this index puts about {stars_in_field} stars in a frame up to \
+         {frame_degrees:.2} deg across, past the {limit} this solve allows; a \
+         shallower index will be far faster"
+    )]
+    IndexTooDeepForField {
+        /// Catalogue stars the index is estimated to place in the frame.
+        stars_in_field: usize,
+        /// The limit that was exceeded.
+        limit: usize,
+        /// Corner to corner, at the widest the scale hint allows, in degrees.
+        ///
+        /// The generous end of the hint, since that is the case the check has
+        /// to hold for -- so this reads larger than the frame's nominal size.
+        frame_degrees: f64,
+    },
+
     /// The frame has too few detected stars to form the quads a solve needs.
     #[error("The image does not have enough detected stars to solve")]
     NotEnoughStarsToSolve,

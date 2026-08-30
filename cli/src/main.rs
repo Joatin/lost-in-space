@@ -209,14 +209,8 @@ fn installed_indexes(store: &Path) -> Vec<(PathBuf, SkyIndex)> {
 
 /// The field sizes an index can serve, in degrees.
 fn coverage(index: &SkyIndex) -> (f64, f64) {
-    let mut low = f64::MAX;
-    let mut high: f64 = 0.0;
-    for layer in index.layers() {
-        let (min_fov, max_fov) = lost_in_space::index::field_of_view_bounds(layer.depth());
-        low = low.min(min_fov.to_degrees());
-        high = high.max(max_fov.to_degrees());
-    }
-    (low, high)
+    let (low, high) = index.field_of_view();
+    (low.to_degrees(), high.to_degrees())
 }
 
 fn list_indexes(store: Option<&Path>) -> Result<(), Box<dyn std::error::Error>> {
@@ -449,7 +443,14 @@ fn solve_image(
                 }
                 return Ok(());
             }
-            Err(_) => println!("  no match in {name}"),
+            // "No match" is the ordinary outcome and says all there is to say.
+            // Anything else is a reason the solve never really got going, and
+            // usually names its own fix -- an index too deep for the field, a
+            // frame with too few stars -- so it would be a shame to swallow it.
+            Err(lost_in_space::Error::NoMatchingSkyMarks) => {
+                println!("  no match in {name}")
+            }
+            Err(error) => println!("  {name}: {error}"),
         }
     }
 

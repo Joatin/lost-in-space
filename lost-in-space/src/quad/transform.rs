@@ -1,7 +1,12 @@
-use crate::primitives::Centroid;
-use latlong::{Declination, RaDec, RightAscension, TangentPosition};
+use crate::primitives::{Centroid, PixelPosition};
+use latlong::{Declination, RaDec, RightAscension};
 
-/// Tranform, maps pixel space to tangent space
+/// A similarity transform between two frames: rotation, uniform scale and
+/// shift.
+///
+/// Maps one frame's pixel coordinates onto another's. It carries no notion of
+/// the sky -- that comes from whatever reference position the caller supplies
+/// to [`Transform::centroid_to_radec`].
 #[derive(Debug, Clone)]
 pub struct Transform {
     /// How much larger one frame is than the other.
@@ -20,13 +25,13 @@ pub struct Transform {
 }
 
 impl Transform {
-    /// Takes a centroid in pixel space and converts it to tangent space
-    pub fn apply_centroid(&self, centroid: &Centroid) -> TangentPosition<f64> {
+    /// Where a star measured in one frame lands in the other.
+    pub fn apply_centroid(&self, centroid: &Centroid) -> PixelPosition {
         let x = self.scale * (self.cos_t * centroid.position.x - self.sin_t * centroid.position.y)
             + self.translate_x;
         let y = self.scale * (self.sin_t * centroid.position.x + self.cos_t * centroid.position.y)
             + self.translate_y;
-        TangentPosition { x, y }
+        PixelPosition { x, y }
     }
 
     /// Where the centre of an image of this size falls, given the other
@@ -39,7 +44,7 @@ impl Transform {
     ) -> RaDec<f64> {
         self.centroid_to_radec(
             &Centroid {
-                position: TangentPosition {
+                position: PixelPosition {
                     x: width as f64 * 0.5,
                     y: height as f64 * 0.5,
                 },

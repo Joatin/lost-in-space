@@ -10,9 +10,9 @@
 //! cargo run --release --features fits --example simulate_and_solve -- <index-dir> [pointings]
 //! ```
 
+use lost_in_space::primitives::PixelPosition;
 use std::path::Path;
 
-use latlong::TangentPosition;
 use lost_in_space::index::SkyIndex;
 use lost_in_space::primitives::Centroid;
 use lost_in_space::solve::{SolveOptions, solve};
@@ -163,7 +163,7 @@ fn simulate(
         .skip(saturated)
         .take(keep)
         .map(|(mag, x, y)| Centroid {
-            position: TangentPosition {
+            position: PixelPosition {
                 x: x + rng.random_range(-0.4..0.4),
                 y: y + rng.random_range(-0.4..0.4),
             },
@@ -180,7 +180,7 @@ fn simulate(
     let faintest = centroids.iter().map(|c| c.flux).fold(f64::MAX, f64::min);
     for _ in 0..spurious {
         centroids.push(Centroid {
-            position: TangentPosition {
+            position: PixelPosition {
                 x: rng.random_range(0.0..f64::from(WIDTH)),
                 y: rng.random_range(0.0..f64::from(HEIGHT)),
             },

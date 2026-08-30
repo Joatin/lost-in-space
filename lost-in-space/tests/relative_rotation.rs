@@ -5,8 +5,8 @@
 //! different nights or different optics differ by an arbitrary rotation and
 //! scale. A relative solve is only useful if it handles those.
 
-use latlong::TangentPosition;
 use lost_in_space::primitives::Centroid;
+use lost_in_space::primitives::PixelPosition;
 use lost_in_space::quad::{generate_quads_from_detected_stars, plate_solve_relative};
 use lost_in_space::star::DetectedStars;
 use rand::{Rng, SeedableRng, rngs::StdRng};
@@ -18,7 +18,7 @@ fn star_field(count: usize, seed: u64) -> Vec<Centroid> {
     let mut rng = StdRng::seed_from_u64(seed);
     (0..count)
         .map(|_| Centroid {
-            position: TangentPosition {
+            position: PixelPosition {
                 x: rng.random_range(0.0..f64::from(WIDTH)),
                 y: rng.random_range(0.0..f64::from(HEIGHT)),
             },
@@ -42,7 +42,7 @@ fn transformed(stars: &[Centroid], angle: f64, scale: f64, shift: (f64, f64)) ->
         .map(|star| {
             let (dx, dy) = (star.position.x - cx, star.position.y - cy);
             Centroid {
-                position: TangentPosition {
+                position: PixelPosition {
                     x: scale * (dx * cos - dy * sin) + cx + shift.0,
                     y: scale * (dx * sin + dy * cos) + cy + shift.1,
                 },

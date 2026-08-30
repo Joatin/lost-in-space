@@ -85,11 +85,16 @@ is far slower on a wide field. Use the shallowest one that covers you.
 | 0.6° - 2.5°   | `g16` | build it |
 
 These are measured ranges, not geometric ones. `lost-in-space index list` prints
-what an index's layers *reach*, which is wider at both ends — but reaching is
-not solving. Below its range an index puts too few stars in the frame to verify
-a match, and above it every hypothesis is checked against tens of thousands of
-catalogue stars, so a deep index takes minutes on a field the shallow one does
-in a second.
+what an index's layers *reach*, which is wider at both ends — every index holds
+a coarse layer spanning most of the sky, so all of them look able to serve any
+field. Reaching is not solving. Below its range an index puts too few stars in
+the frame to verify a match; above it, every hypothesis is checked against tens
+of thousands of catalogue stars, and a solve that takes a third of a second
+against the right index has been measured at over four minutes against one four
+magnitudes too deep.
+
+Given a scale hint, solving refuses that second case outright rather than
+grinding — see `SolveOptions::max_stars_in_field` to raise or lift the limit.
 
 Indexes can also be built from scratch. The catalogue fetcher and the builder
 live in this repository rather than on crates.io, since they are only useful
@@ -209,7 +214,7 @@ collecting enough coincidences to look convincing.
 
 ## Status
 
-Blind and relative solving both work and are covered by 213 tests, including
+Blind and relative solving both work and are covered by 216 tests, including
 end-to-end solves of real frames and simulated ones across a range of field
 sizes, mirrored optics, saturated stars and missing detections.
 

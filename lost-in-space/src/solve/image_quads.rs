@@ -386,12 +386,11 @@ fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use latlong::TangentPosition;
     use rand::{Rng, SeedableRng, rngs::StdRng};
 
     fn centroid(x: f64, y: f64, flux: f64) -> Centroid {
         Centroid {
-            position: TangentPosition { x, y },
+            position: crate::primitives::PixelPosition { x, y },
             flux,
             fwhm: 3.0,
             elongation: 1.0,

@@ -1,4 +1,4 @@
-use latlong::TangentPosition;
+use super::PixelPosition;
 
 /// A struct representing the properties of a centroid in a dataset.
 ///
@@ -27,11 +27,11 @@ use latlong::TangentPosition;
 ///
 /// ```
 /// use lost_in_space::primitives::Centroid;
-/// use latlong::TangentPosition;
+/// use lost_in_space::primitives::PixelPosition;
 ///
 /// // Create a new Centroid instance.
 /// let centroid = Centroid {
-///     position: TangentPosition { x: 1.5, y: 2.3 },
+///     position: PixelPosition { x: 1.5, y: 2.3 },
 ///     flux: 15.0,
 ///     fwhm: 3.2,
 ///     elongation: 1.0,
@@ -48,7 +48,7 @@ use latlong::TangentPosition;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Centroid {
     /// Where the star sits, in pixels, to sub-pixel precision.
-    pub position: TangentPosition<f64>,
+    pub position: PixelPosition,
     /// Total brightness, in whatever units the frame carries.
     ///
     /// Not calibrated against anything, so it means nothing on its own -- but

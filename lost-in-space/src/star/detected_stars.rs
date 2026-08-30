@@ -31,11 +31,11 @@ use std::path::Path;
 /// ```
 /// use lost_in_space::star::DetectedStars;
 /// use lost_in_space::primitives::Centroid;
-/// use latlong::TangentPosition;
+/// use lost_in_space::primitives::PixelPosition;
 ///
 /// let detected_stars = DetectedStars {
 ///     centroids: vec![Centroid {
-/// position: TangentPosition { x: 1.5, y: 2.3 },
+/// position: PixelPosition { x: 1.5, y: 2.3 },
 /// flux: 15.0,
 /// fwhm: 3.2,
 /// elongation: 1.0,

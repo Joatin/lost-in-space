@@ -70,12 +70,6 @@ impl CatalogStar {
     }
 }
 
-// impl Star for CatalogStar {
-//     fn projected_point(&self, origin: &Self) -> Option<Point> {
-//         self.gnomonic_project(origin.ra, origin.dec)
-//     }
-// }
-
 impl From<CatalogStar> for [f64; 2] {
     fn from(value: CatalogStar) -> Self {
         [value.ra_dec.ra.radians(), value.ra_dec.dec.radians()]

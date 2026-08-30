@@ -1,4 +1,5 @@
 use crate::primitives::Centroid;
+use crate::primitives::PixelPosition;
 use crate::star::ProfileFit;
 use crate::star::internal::background_map::BackgroundMap;
 use crate::star::internal::is_green::BayerChannel;
@@ -10,7 +11,6 @@ use crate::star::internal::psf::{
     fit_moffat,
 };
 use image::{ImageBuffer, Luma};
-use latlong::TangentPosition;
 
 /// Extra pixels the profile fit sees beyond the moment aperture.
 ///
@@ -199,7 +199,7 @@ pub fn bayer_centroid<T: IsGreen + BayerChannel + Send + Sync>(
     };
 
     let from_moments = Centroid {
-        position: TangentPosition { x: cx, y: cy },
+        position: PixelPosition { x: cx, y: cy },
         flux,
         fwhm,
         elongation: 1.0,
@@ -214,7 +214,7 @@ pub fn bayer_centroid<T: IsGreen + BayerChannel + Send + Sync>(
     if let Some(round) = fit_gaussian(&samples, seed) {
         if profile == ProfileFit::Circular {
             return Some(Centroid {
-                position: TangentPosition {
+                position: PixelPosition {
                     x: round.x,
                     y: round.y,
                 },
@@ -241,7 +241,7 @@ pub fn bayer_centroid<T: IsGreen + BayerChannel + Send + Sync>(
                     fit_colour_moffat(&colour_samples, ColourMoffat::from_moffat(&moffat))
                 {
                     return Some(Centroid {
-                        position: TangentPosition {
+                        position: PixelPosition {
                             x: colour.x,
                             y: colour.y,
                         },
@@ -256,7 +256,7 @@ pub fn bayer_centroid<T: IsGreen + BayerChannel + Send + Sync>(
                 }
 
                 return Some(Centroid {
-                    position: TangentPosition {
+                    position: PixelPosition {
                         x: moffat.x,
                         y: moffat.y,
                     },
@@ -270,7 +270,7 @@ pub fn bayer_centroid<T: IsGreen + BayerChannel + Send + Sync>(
             }
 
             return Some(Centroid {
-                position: TangentPosition {
+                position: PixelPosition {
                     x: elliptical.x,
                     y: elliptical.y,
                 },
@@ -284,7 +284,7 @@ pub fn bayer_centroid<T: IsGreen + BayerChannel + Send + Sync>(
         }
 
         return Some(Centroid {
-            position: TangentPosition {
+            position: PixelPosition {
                 x: round.x,
                 y: round.y,
             },

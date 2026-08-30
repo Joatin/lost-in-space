@@ -231,6 +231,27 @@ impl SkyIndex {
             field_of_view >= min_fov && field_of_view <= max_fov
         })
     }
+
+    /// The narrowest and widest fields any of this index's layers can serve,
+    /// in radians.
+    ///
+    /// The union across layers, so a field inside this range has *some* layer
+    /// that could match it. Outside it, none can, and a solve would search the
+    /// whole index to no purpose.
+    pub fn field_of_view(&self) -> (f64, f64) {
+        let mut narrowest = f64::MAX;
+        let mut widest = 0.0f64;
+        for layer in &self.layers {
+            let (min_fov, max_fov) = field_of_view_bounds(layer.depth());
+            narrowest = narrowest.min(min_fov);
+            widest = widest.max(max_fov);
+        }
+        if self.layers.is_empty() {
+            (0.0, 0.0)
+        } else {
+            (narrowest, widest)
+        }
+    }
 }
 
 #[cfg(test)]

@@ -7,10 +7,10 @@
 //! missing stars, spurious detections -- so that whichever one breaks it is
 //! named by the test that fails.
 
-use latlong::TangentPosition;
 use lost_in_space::index::{IndexOptions, RawStar, SkyIndex, StarTableOptions, build_index};
 use lost_in_space::primitives::Centroid;
-use lost_in_space::solve::{SolveOptions, solve};
+use lost_in_space::primitives::PixelPosition;
+use lost_in_space::solve::{ScaleHint, SolveOptions, solve};
 use lost_in_space::star::DetectedStars;
 use rand::{Rng, SeedableRng, rngs::StdRng};
 
@@ -190,7 +190,7 @@ fn simulate(camera: &Camera, impairments: &Impairments, seed: u64) -> DetectedSt
     for star in visible.into_iter().skip(impairments.saturated).take(keep) {
         let (x, y) = camera.project(star.xyz).unwrap();
         centroids.push(Centroid {
-            position: TangentPosition {
+            position: PixelPosition {
                 x: x + rng.random_range(-1.0..1.0) * impairments.noise,
                 y: y + rng.random_range(-1.0..1.0) * impairments.noise,
             },
@@ -209,7 +209,7 @@ fn simulate(camera: &Camera, impairments: &Impairments, seed: u64) -> DetectedSt
     let faintest = centroids.iter().map(|c| c.flux).fold(f64::MAX, f64::min);
     for _ in 0..spurious {
         centroids.push(Centroid {
-            position: TangentPosition {
+            position: PixelPosition {
                 x: rng.random_range(0.0..f64::from(WIDTH)),
                 y: rng.random_range(0.0..f64::from(HEIGHT)),
             },
@@ -519,7 +519,7 @@ fn refuses_a_field_of_pure_noise() {
         let mut rng = StdRng::seed_from_u64(9000 + seed);
         let centroids: Vec<Centroid> = (0..250)
             .map(|_| Centroid {
-                position: TangentPosition {
+                position: PixelPosition {
                     x: rng.random_range(0.0..f64::from(WIDTH)),
                     y: rng.random_range(0.0..f64::from(HEIGHT)),
                 },
@@ -569,7 +569,7 @@ fn refuses_real_brightnesses_over_a_false_sky() {
 
     let mut rng = StdRng::seed_from_u64(4242);
     for centroid in &mut detected.centroids {
-        centroid.position = TangentPosition {
+        centroid.position = PixelPosition {
             x: rng.random_range(0.0..f64::from(WIDTH)),
             y: rng.random_range(0.0..f64::from(HEIGHT)),
         };
@@ -582,4 +582,105 @@ fn refuses_real_brightnesses_over_a_false_sky() {
             solution.matched_stars, solution.expected_by_chance, solution.rms_arcsec
         );
     }
+}
+
+/// A hint saying the frame covers this much sky, at the scale the simulator
+/// actually used.
+fn honest_hint() -> ScaleHint {
+    let arcsec = SCALE.to_degrees() * 3600.0;
+    ScaleHint {
+        min_arcsec_per_pixel: arcsec * 0.95,
+        max_arcsec_per_pixel: arcsec * 1.05,
+    }
+}
+
+/// Pointing a far too deep index at a wide field is not merely slow, it is
+/// unusable: every hypothesis is verified against every catalogue star in the
+/// field, and a blind solve tests thousands of hypotheses. Measured on a real
+/// 5.17-degree frame, the same solve took 0.3 s against a G<12 index and had
+/// not finished after four minutes against G<16. Refusing turns that into an
+/// immediate, actionable answer.
+#[test]
+fn a_far_too_deep_index_is_refused_rather_than_ground_through() {
+    let detected = simulate(
+        &Camera::new(120.0, 15.0, 0.0, false),
+        &Impairments::PERFECT,
+        3,
+    );
+
+    let options = SolveOptions {
+        scale_hint: Some(honest_hint()),
+        // Far below what this frame holds, standing in for an index whose
+        // depth is wrong for the field by orders of magnitude.
+        max_stars_in_field: Some(5),
+        ..Default::default()
+    };
+
+    match solve(index(), &detected, &options) {
+        Err(lost_in_space::Error::IndexTooDeepForField {
+            stars_in_field,
+            limit,
+            frame_degrees,
+        }) => {
+            assert_eq!(limit, 5);
+            assert!(
+                stars_in_field > limit,
+                "{stars_in_field} should exceed {limit}"
+            );
+            assert!(frame_degrees > 0.0, "the frame size should be reported");
+        }
+        Err(other) => panic!("wrong error: {other}"),
+        Ok(_) => panic!("a wildly mismatched index should be refused"),
+    }
+}
+
+/// The guard must not fire on a sensible pairing, and must be escapable for
+/// anyone willing to wait.
+#[test]
+fn a_suitable_index_is_not_refused() {
+    let detected = simulate(
+        &Camera::new(120.0, 15.0, 0.0, false),
+        &Impairments::PERFECT,
+        3,
+    );
+
+    for limit in [
+        None,
+        Some(usize::MAX),
+        SolveOptions::default().max_stars_in_field,
+    ] {
+        let options = SolveOptions {
+            scale_hint: Some(honest_hint()),
+            max_stars_in_field: limit,
+            ..Default::default()
+        };
+        assert!(
+            !matches!(
+                solve(index(), &detected, &options),
+                Err(lost_in_space::Error::IndexTooDeepForField { .. })
+            ),
+            "the guard fired with limit {limit:?}"
+        );
+    }
+}
+
+/// Without a hint the field size is unknown -- which is the whole point of a
+/// blind solve -- so the guard has nothing to judge and must stay out of the
+/// way, however small the limit.
+#[test]
+fn the_guard_needs_a_scale_hint_to_have_an_opinion() {
+    let detected = simulate(
+        &Camera::new(120.0, 15.0, 0.0, false),
+        &Impairments::PERFECT,
+        3,
+    );
+    let options = SolveOptions {
+        scale_hint: None,
+        max_stars_in_field: Some(1),
+        ..Default::default()
+    };
+    assert!(!matches!(
+        solve(index(), &detected, &options),
+        Err(lost_in_space::Error::IndexTooDeepForField { .. })
+    ));
 }

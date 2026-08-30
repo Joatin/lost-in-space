@@ -120,6 +120,13 @@ pub struct SolveOptions {
     /// themselves -- a least-squares fit weights a large residual heavily -- so
     /// they are clipped before fitting.
     pub clip_sigma: f64,
+    /// Most catalogue stars a frame may contain before the index is judged too
+    /// deep for it, or `None` to attempt the solve regardless.
+    ///
+    /// Only consulted when [`SolveOptions::scale_hint`] is set, since without
+    /// one the field size is unknown -- which is the whole point of a blind
+    /// solve.
+    pub max_stars_in_field: Option<usize>,
     /// What plate scales to consider, if anything is known about the optics.
     ///
     /// Leaving this `None` is a fully blind solve, which works but searches
@@ -137,6 +144,10 @@ impl Default for SolveOptions {
             code_tolerance: 0.008,
             match_radius_pixels: 6.0,
             min_matches: 12,
+            // Between the 12,000 a correct index puts in a wide frame and the
+            // 57,000 that took four minutes. Generous enough that no sensible
+            // pairing trips it, low enough to catch a plainly wrong one.
+            max_stars_in_field: Some(25_000),
             // A correct solve typically beats chance by a factor of tens; ten
             // is comfortably above the noise and well below the real signal.
             min_significance: 10.0,
@@ -283,6 +294,39 @@ pub fn solve(
 ) -> crate::Result<Solution> {
     let width = f64::from(detected.image_width);
     let height = f64::from(detected.image_height);
+
+    // A scale hint says how much sky the frame covers, which with the index's
+    // star count says how many catalogue stars a solve would have to work
+    // through. That number, not the layer geometry, is what decides whether an
+    // index suits a frame: every index holds a coarse layer reaching most of
+    // the sky, so all of them *look* able to serve any field.
+    //
+    // Measured on one 5.17-degree frame, the same solve against three indexes:
+    //
+    //     g12   2,268 stars in frame     0.30 s
+    //     g14  12,370 stars in frame     1.0 s
+    //     g16  57,249 stars in frame     over four minutes
+    //
+    // Verification is per hypothesis and a blind solve tests thousands, so the
+    // cost climbs far faster than the star count. Refusing beats grinding: the
+    // fix is a shallower index, and no amount of waiting substitutes for it.
+    if let Some(hint) = options.scale_hint
+        && let Some(limit) = options.max_stars_in_field
+    {
+        let to_radians = |arcsec: f64| (arcsec / 3600.0).to_radians();
+        // The widest the frame could be, so density is judged at its worst.
+        let radius = 0.5 * width.hypot(height) * to_radians(hint.max_arcsec_per_pixel);
+        let sky_fraction = (1.0 - radius.cos()) / 2.0;
+        let in_field = index.stars().len() as f64 * sky_fraction;
+
+        if in_field > limit as f64 {
+            return Err(Error::IndexTooDeepForField {
+                stars_in_field: in_field as usize,
+                limit,
+                frame_degrees: (2.0 * radius).to_degrees(),
+            });
+        }
+    }
 
     // With a scale hint, the layers the index holds fix which pixel baselines
     // are worth building at all.
