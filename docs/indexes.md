@@ -34,8 +34,8 @@ Each index is a magnitude cut of Gaia DR3, propagated to epoch J2026.0.
 
 | index | magnitude | stars  | quads  | fields solved | download | installed |
 |-------|-----------|--------|--------|---------------|----------|-----------|
-| `g12` | G < 12    | 3.1 M  | 4.2 M  | 2.5° - 117°   | 193 MiB  | 252 MB    |
-| `g14` | G < 14    | 16.8 M | 16.8 M | 1.2° - 5°     | 914 MiB  | 1.1 GB    |
+| `g12` | G < 12    | 3.1 M  | 4.2 M  | 2.5° - 117°   | 190 MiB  | 252 MB    |
+| `g14` | G < 14    | 16.8 M | 16.8 M | 1.2° - 5°     | 908 MiB  | 1.1 GB    |
 | `g16` | G < 16    | 78 M   | 66 M   | 0.6° - 2.5°   | build it | 5.0 GB    |
 
 `g16` is not published: it compresses to about 3.9 GB, over the 2 GB limit on a

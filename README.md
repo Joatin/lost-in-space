@@ -69,7 +69,7 @@ Solving needs a sky index — too large to ship in the crate, so it is downloade
 
 ```sh
 cargo install lost-in-space-cli      # installs the `lost-in-space` binary
-lost-in-space index fetch g12        # 193 MiB, verified after unpacking
+lost-in-space index fetch g12        # 190 MiB, verified after unpacking
 lost-in-space solve frame.fit        # finds the index automatically
 lost-in-space solve frame.fit --wcs  # and writes frame.wcs beside it
 ```
@@ -80,8 +80,8 @@ is far slower on a wide field. Use the shallowest one that covers you.
 
 | your field    | index | download |
 |---------------|-------|----------|
-| 2.5° - 117°   | `g12` | 193 MiB  |
-| 1.2° - 5°     | `g14` | 914 MiB  |
+| 2.5° - 117°   | `g12` | 190 MiB  |
+| 1.2° - 5°     | `g14` | 908 MiB  |
 | 0.6° - 2.5°   | `g16` | build it |
 
 These are measured ranges, not geometric ones. `lost-in-space index list` prints
