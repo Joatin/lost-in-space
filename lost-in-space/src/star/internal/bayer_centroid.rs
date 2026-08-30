@@ -8,7 +8,6 @@ use crate::star::internal::list_detected_stars_bayer::SATURATION;
 use crate::star::internal::psf::{
     ColourMoffat, ColourSample, EllipticalFit, GaussianFit, MoffatFit, Sample,
     colour_position_uncertainty, fit_colour_moffat, fit_elliptical_gaussian, fit_gaussian,
-    fit_moffat,
 };
 use image::{ImageBuffer, Luma};
 
@@ -227,14 +226,21 @@ pub fn bayer_centroid<T: IsGreen + BayerChannel + Send + Sync>(
         if let Some(elliptical) =
             fit_elliptical_gaussian(&samples, EllipticalFit::from_circular(&round))
         {
-            // A typical star profile; the fit moves from here to whatever this
-            // star's wings actually are.
+            // A typical star profile; the colour fit moves from here to
+            // whatever this star's wings actually are.
             const NOMINAL_BETA: f64 = 3.0;
 
-            if let Some(moffat) = fit_moffat(
-                &samples,
-                MoffatFit::from_gaussian(&elliptical, NOMINAL_BETA),
-            ) {
+            // Seeded straight from the elliptical Gaussian, without fitting a
+            // green-only Moffat first. That intermediate fit was the second
+            // most expensive stage in the whole pipeline, and dropping it made
+            // detection about 40% faster *and* the astrometry better on every
+            // frame measured -- 0.363" to 0.324", 0.444" to 0.404", 0.357" to
+            // 0.301". Fitting it converges to the best *green-only* profile,
+            // which turns out to be a worse place to start a three-colour fit
+            // from than the rounder Gaussian; the colour fit then takes fewer
+            // iterations, not more.
+            let moffat = MoffatFit::from_gaussian(&elliptical, NOMINAL_BETA);
+            {
                 // Refit across all three colours, seeded from the green-only
                 // result so it starts with the right shape.
                 if let Some(colour) =

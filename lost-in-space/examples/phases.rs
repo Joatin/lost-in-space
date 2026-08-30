@@ -42,6 +42,20 @@ fn main() -> lost_in_space::Result<()> {
     };
     let detected =
         detect_stars_from_fits_image_hdu_with(fits.primary_hdu(), DetectionOptions { profile })?;
+    {
+        use lost_in_space::star::{N, T_C, T_E, T_G, T_M, T_U};
+        use std::sync::atomic::Ordering::Relaxed;
+        let ms = |v: u64| v as f64 / 1e6;
+        eprintln!(
+            "  fits over {} stars (CPU ms across all threads):\n    gaussian {:.0}\n    elliptical {:.0}\n    moffat {:.0}\n    colour {:.0}\n    uncertainty {:.0}",
+            N.load(Relaxed),
+            ms(T_G.load(Relaxed)),
+            ms(T_E.load(Relaxed)),
+            ms(T_M.load(Relaxed)),
+            ms(T_C.load(Relaxed)),
+            ms(T_U.load(Relaxed)),
+        );
+    }
     println!(
         "detect stars    {:>10.1?}  ({} stars)",
         t.elapsed(),
