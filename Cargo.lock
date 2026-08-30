@@ -1895,7 +1895,8 @@ dependencies = [
 [[package]]
 name = "realpix"
 version = "0.2.0"
-source = "git+https://github.com/Joatin/realpix?branch=main#5dbe389bb9909d859a330d4d7f02676069923f4e"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a83149e08cb12da7711443c3467eba8679ad8405551f87551e82fff54f06d4d1"
 
 [[package]]
 name = "regex-syntax"

@@ -17,11 +17,7 @@ homepage = "https://github.com/Joatin/lost-in-space"
 authors = ["Joatin Granlund <joatin@granlund.io>"]
 
 [workspace.dependencies]
-# The one line still to change before publishing: realpix's `main` is 0.2.0 but
-# crates.io carries only 0.1.3, and cargo refuses to publish a crate that
-# depends on a git revision. Once realpix 0.2.0 is on crates.io this becomes
-# `realpix = "0.2"` and both crates follow.
-realpix = { git = "https://github.com/Joatin/realpix", branch = "main" }
+realpix = "0.2"
 
 # Tests do a great deal of floating-point work -- profile fits, least squares,
 # whole-sky index builds -- and unoptimised that runs tens of times slower,
