@@ -7,8 +7,14 @@ use fits_io::header::BayerPattern;
 /// as one channel.
 pub const CHANNELS: usize = 3;
 
+/// The colour model always has three channels, but only a colour filter array
+/// puts a pixel in the red or blue one -- and reading a frame's filter layout
+/// needs the `fits` feature. Without it every pixel is [`GREEN`], so these two
+/// are named by the model and used only by its tests.
+#[cfg_attr(not(feature = "fits"), allow(dead_code))]
 pub const RED: usize = 0;
 pub const GREEN: usize = 1;
+#[cfg_attr(not(feature = "fits"), allow(dead_code))]
 pub const BLUE: usize = 2;
 
 pub trait IsGreen {

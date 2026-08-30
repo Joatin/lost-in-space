@@ -1,6 +1,9 @@
 use crate::catalog::catalog_star::CatalogStar;
 use kiddo::{ImmutableKdTree, SquaredEuclidean};
-use latlong::{Declination, RaDec, RightAscension};
+use latlong::RaDec;
+#[cfg(feature = "fits")]
+use latlong::{Declination, RightAscension};
+#[cfg(feature = "fits")]
 use log::info;
 use std::sync::Arc;
 
@@ -27,6 +30,7 @@ pub struct StarCatalog {
     tree: Arc<ImmutableKdTree<f64, 3>>,
 }
 
+#[cfg(feature = "fits")]
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct GaiaCatalogEntry {
     pub source_id: i64,

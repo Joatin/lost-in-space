@@ -214,7 +214,7 @@ collecting enough coincidences to look convincing.
 
 ## Status
 
-Blind and relative solving both work and are covered by 216 tests, including
+Blind and relative solving both work and are covered by 218 tests, including
 end-to-end solves of real frames and simulated ones across a range of field
 sizes, mirrored optics, saturated stars and missing detections.
 

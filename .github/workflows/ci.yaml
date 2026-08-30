@@ -40,3 +40,8 @@ jobs:
       - run: rustup component add rustfmt clippy
       - run: cargo fmt --all -- --check
       - run: cargo clippy --all-targets --all-features -- -D warnings
+      # And again without them. The `fits` feature is off by default, so code
+      # only it reaches is dead in the default build -- which is the build
+      # `cargo publish` verifies, and where five warnings went unnoticed until
+      # a dry run surfaced them.
+      - run: cargo clippy --all-targets -- -D warnings
