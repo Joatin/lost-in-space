@@ -15,8 +15,11 @@
 //! right hypothesis matches nearly everything. The two outcomes are separated
 //! by orders of magnitude, not by a hand-tuned threshold.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use kiddo::{ImmutableKdTree, SquaredEuclidean};
 use log::debug;
+use rayon::prelude::*;
 use realpix::Vec3;
 
 use super::distortion::Distortion;
@@ -379,9 +382,29 @@ pub fn solve(
     let tree = ImmutableKdTree::new_from_slice(&pixels);
 
     let catalogue = index.stars();
-    let mut tried = 0;
-
-    for quad in &quads {
+    // The search is the slow half of a blind solve, and every quad is an
+    // independent question: does this shape appear in the index, and does the
+    // position it implies survive verification. So they are asked in parallel.
+    //
+    // In chunks, though, and small ones. The quads are ordered best-first, and
+    // a solve usually succeeds within the first handful; handing the whole list
+    // to rayon sets every thread grinding through quads the search would never
+    // have reached, and measured four to six times *slower* than doing it on
+    // one core. A chunk bounds that speculation to a few quads' worth while
+    // still filling the machine when the search really does have to go deep.
+    //
+    // `find_map_first` within a chunk, so the winner is the one the serial
+    // search would have found: the earliest quad that passes, not whichever
+    // thread finished first.
+    let tried = AtomicUsize::new(0);
+    let mut found = None;
+    let mut batches = Batches::new(quads.len(), rayon::current_num_threads());
+    while let Some(batch) = batches.next(&quads) {
+        found = batch.par_iter().find_map_first(|quad| {
+            // Counted locally and published once per quad. Bumping a shared
+            // atomic per candidate -- the innermost loop of the whole search --
+            // has every thread fighting over one cache line.
+            let mut examined = 0usize;
         // The index stores one handedness. Whether an image is mirrored depends
         // on the optical train -- a star diagonal flips it, a straight-through
         // train does not -- and nothing in the image says which, so both are
@@ -401,7 +424,7 @@ pub fn solve(
                 }
 
                 for candidate in layer.lookup(&code, options.code_tolerance) {
-                    tried += 1;
+                    examined += 1;
 
                     // The plate scale a match would imply follows from two numbers
                     // already in hand: how far apart this catalogue pair is on the
@@ -476,7 +499,7 @@ pub fn solve(
                         width,
                         height,
                         layer.depth(),
-                        tried,
+                        tried.load(Ordering::Relaxed) + examined,
                         options,
                     );
 
@@ -503,10 +526,24 @@ pub fn solve(
                         residual_pixels
                     );
 
-                    return Ok(solution);
+                    return Some(solution);
                 }
             }
         }
+            tried.fetch_add(examined, Ordering::Relaxed);
+            None
+        });
+        if found.is_some() {
+            break;
+        }
+    }
+
+    if let Some(mut solution) = found {
+        // Filled in after the search: with several threads examining quads at
+        // once this is what the whole search cost, rather than what the winning
+        // thread happened to see, and it varies a little between runs.
+        solution.quads_tried = tried.load(Ordering::Relaxed);
+        return Ok(solution);
     }
 
     Err(Error::NoMatchingSkyMarks)
@@ -955,8 +992,80 @@ fn finalise(
     }
 }
 
+/// Hands out progressively larger slices of the quad list.
+///
+/// The search wants two things that pull against each other. Most solves finish
+/// within the first handful of quads, so a batch should be small or the threads
+/// spend their time on quads the answer made irrelevant -- handing rayon the
+/// whole list at once measured five times slower on a frame that solves
+/// immediately. But a solve that has to go deep wants every core, and small
+/// batches leave them idle behind a barrier.
+///
+/// Doubling settles it without a constant tuned to whichever frames happened to
+/// be on hand: an early answer costs a few quads of speculation, and a search
+/// that goes deep is at full width within a few rounds.
+struct Batches {
+    start: usize,
+    size: usize,
+    total: usize,
+}
+
+impl Batches {
+    fn new(total: usize, threads: usize) -> Self {
+        Self {
+            start: 0,
+            // One per thread to begin with: enough to fill the machine, small
+            // enough that an immediate answer wastes almost nothing.
+            size: threads.max(1),
+            total,
+        }
+    }
+
+    fn next<'a, T>(&mut self, items: &'a [T]) -> Option<&'a [T]> {
+        if self.start >= self.total {
+            return None;
+        }
+        let end = (self.start + self.size).min(self.total);
+        let batch = &items[self.start..end];
+        self.start = end;
+        self.size = self.size.saturating_mul(2);
+        Some(batch)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+
+    /// The batches must cover every quad exactly once and in order. A gap would
+    /// silently skip quads the serial search would have tried; an overlap would
+    /// do the same work twice.
+    #[test]
+    fn batches_cover_every_item_in_order() {
+        for total in [0usize, 1, 5, 9, 10, 11, 64, 1000] {
+            for threads in [1usize, 4, 10] {
+                let items: Vec<usize> = (0..total).collect();
+                let mut batches = Batches::new(total, threads);
+                let mut seen = Vec::new();
+                while let Some(batch) = batches.next(&items) {
+                    assert!(!batch.is_empty(), "an empty batch would spin forever");
+                    seen.extend_from_slice(batch);
+                }
+                assert_eq!(seen, items, "total {total}, threads {threads}");
+            }
+        }
+    }
+
+    /// Small at first so an immediate answer wastes almost nothing, then
+    /// doubling so a search that has to go deep reaches full width quickly.
+    #[test]
+    fn batches_start_small_and_grow() {
+        let items: Vec<usize> = (0..1000).collect();
+        let mut batches = Batches::new(items.len(), 8);
+        let sizes: Vec<usize> = std::iter::from_fn(|| batches.next(&items).map(|b| b.len()))
+            .take(5)
+            .collect();
+        assert_eq!(sizes, vec![8, 16, 32, 64, 128]);
+    }
     use super::*;
 
     #[test]
