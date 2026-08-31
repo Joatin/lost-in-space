@@ -18,6 +18,7 @@ authors = ["Joatin Granlund <joatin@granlund.io>"]
 
 [workspace.dependencies]
 realpix = "0.2"
+fits-io = "0.2"
 
 # Tests do a great deal of floating-point work -- profile fits, least squares,
 # whole-sky index builds -- and unoptimised that runs tens of times slower,

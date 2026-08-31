@@ -20,6 +20,10 @@ solver, and most of the crate.
   dependency's version.
 - `Solution::quads_tried` counts the whole search rather than what one thread
   saw, so it varies a little between runs.
+- **`fits-io` is 0.2.** Its `ImageHDU` trait is a parameter of
+  `detect_stars_from_fits_image_hdu`, so a crate that hands one over has to
+  move to 0.2 alongside this one. Nothing this crate calls changed shape; the
+  new version reads compressed images, writes them, and edits headers.
 
 ### Added
 
