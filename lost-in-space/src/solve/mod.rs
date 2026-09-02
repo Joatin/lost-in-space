@@ -8,6 +8,8 @@ mod wcs;
 
 pub use self::distortion::{Distortion, MAX_ORDER};
 pub use self::fits_header::{Card, FitsWcs, SipAxis};
-pub use self::image_quads::{ImageQuad, ImageQuadOptions, build_image_quads, select_stars};
+pub use self::image_quads::{
+    ImageQuad, ImageQuadOptions, ImageQuadSource, build_image_quads, select_stars,
+};
 pub use self::solver::{ScaleHint, Solution, SolveOptions, solve};
 pub use self::wcs::Wcs;

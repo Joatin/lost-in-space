@@ -9,7 +9,7 @@ use fits_io::fs::FsFits;
 use fits_io::hdu::HDU;
 use lost_in_space::index::{DEFAULT_BASE_URL, PUBLISHED, PublishedIndex, SkyIndex};
 use lost_in_space::solve::{ScaleHint, Solution, SolveOptions, solve};
-use lost_in_space::star::detect_stars_from_fits_image_hdu;
+use lost_in_space::star::{DetectionOptions, detect_stars_from_fits_image_hdu_with};
 
 #[derive(Parser)]
 #[command(name = "lost-in-space", about, version)]
@@ -365,7 +365,10 @@ fn solve_image(
     }
 
     let fits = FsFits::open(image).map_err(|error| format!("{}: {error}", image.display()))?;
-    let detected = detect_stars_from_fits_image_hdu(fits.primary_hdu())?;
+    // Measured for solving: the bright end fitted in full, the faint tail
+    // only located, which is what the solver actually consumes.
+    let detected =
+        detect_stars_from_fits_image_hdu_with(fits.primary_hdu(), DetectionOptions::for_solving())?;
     let header = fits.primary_hdu().header();
 
     // The header usually records the optics, which narrows the search enormously.

@@ -25,6 +25,15 @@ pub struct Transform {
 }
 
 impl Transform {
+    /// The transform that leaves every pixel where it is.
+    pub const IDENTITY: Transform = Transform {
+        scale: 1.0,
+        translate_x: 0.0,
+        translate_y: 0.0,
+        cos_t: 1.0,
+        sin_t: 0.0,
+    };
+
     /// Where a star measured in one frame lands in the other.
     pub fn apply_centroid(&self, centroid: &Centroid) -> PixelPosition {
         let x = self.scale * (self.cos_t * centroid.position.x - self.sin_t * centroid.position.y)

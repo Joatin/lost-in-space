@@ -1,8 +1,8 @@
 use crate::star::internal::background_map::BackgroundMap;
 use crate::star::internal::detection::Detection;
+use crate::star::internal::frame::Frame;
 use crate::star::internal::is_green::IsGreen;
-use image::{ImageBuffer, Luma};
-use rayon::iter::ParallelIterator;
+use rayon::iter::{IntoParallelIterator, ParallelIterator};
 
 /// Above this the sensor has clipped and the pixel carries no usable value.
 pub const SATURATION: f64 = 0.90;
@@ -25,19 +25,33 @@ const NBR: [(i32, i32); 8] = [
     (1, 1),
 ];
 
-pub fn list_detected_stars_bayer<T: IsGreen + Send + Sync>(
-    image: &ImageBuffer<Luma<f64>, Vec<f64>>,
+pub fn list_detected_stars_bayer<F: Frame, T: IsGreen + Send + Sync>(
+    image: &F,
     bg_map: &BackgroundMap,
     bayer_pattern: T,
 ) -> Vec<Detection> {
-    image
-        .par_enumerate_pixels()
-        .filter_map(|(x, y, pixel)| {
+    let width = image.width();
+    let height = image.height();
+    let floor = bg_map.detection_floor(DETECT_SIGMA);
+
+    // A row per task, and the rows in order, so the list comes out in raster
+    // order whatever the thread count.
+    (0..height)
+        .into_par_iter()
+        .flat_map_iter(|y| (0..width).map(move |x| (x, y)))
+        .filter_map(|(x, y)| {
             if !bayer_pattern.is_green(x, y) {
                 return None;
             }
 
-            let value = pixel[0];
+            let value = image.get(x, y);
+
+            // Nearly every pixel is sky, and sky is dismissed here with one
+            // compare against the tile's floor rather than an interpolation
+            // of the background map, which halved the cost of this pass.
+            if !floor.could_detect(x, y, value) {
+                return None;
+            }
 
             // A saturated core is still a star, and usually one of the
             // brightest in the frame -- exactly the ones an index is built
@@ -62,7 +76,7 @@ pub fn list_detected_stars_bayer<T: IsGreen + Send + Sync>(
                 let nx = x as i32 + dx;
                 let ny = y as i32 + dy;
 
-                if nx < 0 || ny < 0 || nx >= image.width() as i32 || ny >= image.height() as i32 {
+                if nx < 0 || ny < 0 || nx >= width as i32 || ny >= height as i32 {
                     continue;
                 }
 
@@ -76,7 +90,7 @@ pub fn list_detected_stars_bayer<T: IsGreen + Send + Sync>(
                 // Strictly greater, so a flat saturated core still yields a
                 // peak; the plateau's duplicates are collapsed afterwards by
                 // `suppress_close_detections`.
-                if image.get_pixel(nx, ny)[0] > value {
+                if image.get(nx, ny) > value {
                     is_peak = false;
                     break;
                 }

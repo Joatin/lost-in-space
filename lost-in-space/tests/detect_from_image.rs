@@ -119,8 +119,14 @@ fn every_profile_setting_works_on_a_mono_frame() {
     let image = render(&stars, 0.05, 0.002, 6);
 
     for profile in [ProfileFit::Moments, ProfileFit::Circular, ProfileFit::Full] {
-        let detected = detect_stars_from_image_with(&image, DetectionOptions { profile })
-            .unwrap_or_else(|error| panic!("{profile:?} failed: {error}"));
+        let detected = detect_stars_from_image_with(
+            &image,
+            DetectionOptions {
+                profile,
+                ..Default::default()
+            },
+        )
+        .unwrap_or_else(|error| panic!("{profile:?} failed: {error}"));
 
         let found = stars
             .iter()

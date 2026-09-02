@@ -24,15 +24,10 @@ pub fn detect_stars_from_image_with(
 ) -> crate::Result<DetectedStars> {
     use crate::star::internal::detect_stars_in_frame;
     use crate::star::internal::is_green::Mono;
-    use image::{ImageBuffer, Luma};
 
     // Normalised luminance, matching what a FITS frame is reduced to, so
     // thresholds and the saturation level mean the same thing either way.
     let luma = image.to_luma32f();
-    let (width, height) = (luma.width(), luma.height());
-    let values: Vec<f64> = luma.into_raw().into_iter().map(f64::from).collect();
-    let frame: ImageBuffer<Luma<f64>, Vec<f64>> =
-        ImageBuffer::from_raw(width, height, values).ok_or(crate::Error::InvalidImageSize)?;
 
-    detect_stars_in_frame(frame, Mono, options)
+    detect_stars_in_frame(&luma, Mono, options)
 }

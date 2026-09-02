@@ -23,7 +23,7 @@ use rayon::prelude::*;
 use realpix::Vec3;
 
 use super::distortion::Distortion;
-use super::image_quads::{ImageQuadOptions, build_image_quads};
+use super::image_quads::{ImageQuad, ImageQuadOptions, ImageQuadSource};
 use super::wcs::Wcs;
 use crate::Error;
 use crate::index::SkyIndex;
@@ -348,12 +348,18 @@ pub fn solve(
         }
     }
 
-    let quads = build_image_quads(
+    // Produced as the search consumes them. Nearly every solve finishes within
+    // its first few hundred quads, and the complete enumeration runs to
+    // millions; building those up front measured a quarter of a second, more
+    // than the search itself on most frames.
+    let mut source = ImageQuadSource::new(
         &detected.centroids,
         detected.image_width,
         detected.image_height,
         &quad_options,
     );
+    let mut quads: Vec<ImageQuad> = Vec::new();
+    source.extend_to(&mut quads, 1);
     if quads.is_empty() {
         return Err(Error::NotEnoughStarsToSolve);
     }
@@ -398,8 +404,12 @@ pub fn solve(
     // thread finished first.
     let tried = AtomicUsize::new(0);
     let mut found = None;
-    let mut batches = Batches::new(quads.len(), rayon::current_num_threads());
-    while let Some(batch) = batches.next(&quads) {
+    let mut batches = Batches::new(rayon::current_num_threads());
+    loop {
+        source.extend_to(&mut quads, batches.wanted());
+        let Some(batch) = batches.next(&quads) else {
+            break;
+        };
         found = batch.par_iter().find_map_first(|quad| {
             // Counted locally and published once per quad. Bumping a shared
             // atomic per candidate -- the innermost loop of the whole search --
@@ -862,6 +872,16 @@ fn finalise(
     // The correction at the frame edge, used to tell when the iteration has
     // settled.
     let mut previous_peak = 0.0f64;
+    // The correction at the frame edge when the matched set was last gathered.
+    let mut evaluated_peak = 0.0f64;
+    // How far the edge correction may move before the field is projected
+    // again. Gathering the matches is a cone search over the catalogue and a
+    // tree lookup per star, and it was most of the cost of every pass; but
+    // the set it returns only changes when the correction has moved enough to
+    // carry a star across the match radius, and a quarter of a pixel against
+    // a six-pixel radius carries almost none. The fixed-point iteration
+    // itself needs no new matches to converge.
+    const REEVALUATE_AFTER_PIXELS: f64 = 0.25;
 
     for _ in 0..options.distortion_iterations {
         if options.distortion_order < 2 {
@@ -908,10 +928,49 @@ fn finalise(
             break;
         };
         let candidate = refitted.with_distortion(model);
+        let peak = model.peak_correction(width, height);
 
+        if (peak - evaluated_peak).abs() > REEVALUATE_AFTER_PIXELS {
+            let next = evaluate(
+                index,
+                &candidate,
+                tree,
+                pixels,
+                clipped,
+                uncertainty,
+                width,
+                height,
+                options,
+            );
+
+            // Judge the model by how many stars it can account for, not by the
+            // residual. Correcting the distortion brings the frame's corners
+            // inside the match radius for the first time, and those stars are
+            // the hardest ones -- so the residual can rise while the fit is
+            // plainly better. Comparing residuals across two different sets of
+            // stars compares nothing.
+            if next.pairs.len() < 3 || next.pairs.len() * 20 < matches.pairs.len() * 19 {
+                break;
+            }
+            matches = next;
+            evaluated_peak = peak;
+        }
+        wcs = candidate;
+
+        // Settled when the correction stops moving. A hundredth of a pixel is
+        // far below the centroid precision that feeds it.
+        if (peak - previous_peak).abs() < 0.01 {
+            break;
+        }
+        previous_peak = peak;
+    }
+
+    // The matched set reported and fitted below should be the final model's
+    // own, not the one gathered a few passes back.
+    if wcs.distortion().is_some() && previous_peak != evaluated_peak {
         let next = evaluate(
             index,
-            &candidate,
+            &wcs,
             tree,
             pixels,
             clipped,
@@ -920,26 +979,9 @@ fn finalise(
             height,
             options,
         );
-
-        // Judge the model by how many stars it can account for, not by the
-        // residual. Correcting the distortion brings the frame's corners inside
-        // the match radius for the first time, and those stars are the hardest
-        // ones -- so the residual can rise while the fit is plainly better.
-        // Comparing residuals across two different sets of stars compares
-        // nothing.
-        if next.pairs.len() < 3 || next.pairs.len() * 20 < matches.pairs.len() * 19 {
-            break;
+        if next.pairs.len() >= 3 {
+            matches = next;
         }
-        wcs = candidate;
-        matches = next;
-
-        // Settled when the correction stops moving. A hundredth of a pixel is
-        // far below the centroid precision that feeds it.
-        let peak = model.peak_correction(width, height);
-        if (peak - previous_peak).abs() < 0.01 {
-            break;
-        }
-        previous_peak = peak;
     }
 
     let centre = wcs.pixel_to_sky(width / 2.0, height / 2.0);
@@ -1007,25 +1049,32 @@ fn finalise(
 struct Batches {
     start: usize,
     size: usize,
-    total: usize,
 }
 
 impl Batches {
-    fn new(total: usize, threads: usize) -> Self {
+    fn new(threads: usize) -> Self {
         Self {
             start: 0,
             // One per thread to begin with: enough to fill the machine, small
             // enough that an immediate answer wastes almost nothing.
             size: threads.max(1),
-            total,
         }
     }
 
+    /// How long the list has to be for the next batch to be full.
+    fn wanted(&self) -> usize {
+        self.start.saturating_add(self.size)
+    }
+
+    /// The next batch, or `None` once `items` has been handed out entirely.
+    ///
+    /// `items` may have grown since the last call; only what lies beyond the
+    /// previous batch is considered.
     fn next<'a, T>(&mut self, items: &'a [T]) -> Option<&'a [T]> {
-        if self.start >= self.total {
+        if self.start >= items.len() {
             return None;
         }
-        let end = (self.start + self.size).min(self.total);
+        let end = (self.start + self.size).min(items.len());
         let batch = &items[self.start..end];
         self.start = end;
         self.size = self.size.saturating_mul(2);
@@ -1044,7 +1093,7 @@ mod tests {
         for total in [0usize, 1, 5, 9, 10, 11, 64, 1000] {
             for threads in [1usize, 4, 10] {
                 let items: Vec<usize> = (0..total).collect();
-                let mut batches = Batches::new(total, threads);
+                let mut batches = Batches::new(threads);
                 let mut seen = Vec::new();
                 while let Some(batch) = batches.next(&items) {
                     assert!(!batch.is_empty(), "an empty batch would spin forever");
@@ -1060,7 +1109,7 @@ mod tests {
     #[test]
     fn batches_start_small_and_grow() {
         let items: Vec<usize> = (0..1000).collect();
-        let mut batches = Batches::new(items.len(), 8);
+        let mut batches = Batches::new(8);
         let sizes: Vec<usize> = std::iter::from_fn(|| batches.next(&items).map(|b| b.len()))
             .take(5)
             .collect();

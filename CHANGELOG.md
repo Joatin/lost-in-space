@@ -20,6 +20,14 @@ solver, and most of the crate.
   dependency's version.
 - `Solution::quads_tried` counts the whole search rather than what one thread
   saw, so it varies a little between runs.
+- `Centroid::flux` is the background-subtracted aperture sum for every profile,
+  where the fitted profiles used to report their own integral. The field exists
+  to order a frame's stars the way the catalogue does, and the aperture sum does
+  that better -- one frame's solve went from 289 quads tried to 15 -- and it is
+  the same quantity whichever profile a star was measured with, so a frame
+  measured with several profiles still orders as one.
+- `DetectionOptions` has grown `shape_sample`, so a struct literal needs
+  `..Default::default()`. `UnresolvedPlate::centroids` is brightest first.
 - **`fits-io` is 0.2.** Its `ImageHDU` trait is a parameter of
   `detect_stars_from_fits_image_hdu`, so a crate that hands one over has to
   move to 0.2 alongside this one. Nothing this crate calls changed shape; the
@@ -55,6 +63,43 @@ solver, and most of the crate.
 
 ### Performance
 
+- **A blind solve of a 33-megapixel frame takes about 0.25 s** end to end, with
+  or without the optics in the header, where it took 2 to 2.7 s. Three changes
+  share most of the credit:
+  - Image quads are produced as the search consumes them (`ImageQuadSource`),
+    coarsest scale first. Every solve used to build two million and try a few
+    hundred: a quarter of a second and a couple of hundred megabytes, gone.
+  - Detection reads the frame in the type the file stores it, normalising each
+    pixel as it goes, instead of expanding it into an `f64` copy first; the
+    background map takes its medians by selection rather than sorting; and
+    `DetectionOptions::for_solving`, which the CLI now uses, gives the
+    brightest hundred stars the full elliptical fit and the rest a circular
+    Gaussian. Detection went from 1.3 to 1.8 s per frame to 0.17 to 0.25 s at
+    the same residual to within a few hundredths of an arcsecond.
+    A moments-only faint tail was tried and dropped: forty milliseconds saved
+    for a factor of three in the residual.
+  - Centroids that land within four pixels of a brighter one are merged. A big
+    saturated star peaks at both edges of its flat core, further apart than the
+    peak suppression reaches, and every peak's fit converged on the same
+    centre -- fifty to seventy stars per frame listed twice. The search tried
+    3, 7 and 65 quads on the three test frames afterwards, against 289, 14 and
+    5258 before.
+- **A relative solve takes about a millisecond** after detection, where it took
+  95 ms. Quads come from the brightest three hundred stars of each frame,
+  candidates are judged on the brightest five hundred against a tree of the
+  other frame's brightest fifteen hundred, and only a candidate that passes is
+  refitted, on the brightest three thousand. An unrelated pair is rejected in
+  under a millisecond. The duplicate centroids above were most of the old cost:
+  both frames carried the same ones, and their degenerate quads matched each
+  other by shape at random, two hundred times before the true match. The
+  reference frame of a batch now gets the identity outright rather than being
+  matched against itself.
+- Three smaller cuts, each a fifth to a half of its stage: the peak scan
+  dismisses sky pixels against a per-tile floor before interpolating the
+  background map; the background gather steps straight along the green sites
+  rather than testing the layout at every pixel; and the distortion fit only
+  re-projects the catalogue field when its edge correction has moved by more
+  than a quarter of a pixel since the last time, rather than on every pass.
 - The index search runs in parallel, in batches that double so an early answer
   wastes little and a deep search still fills the machine. Three times faster
   on the slowest frame measured, returning the same solution as the serial

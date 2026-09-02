@@ -33,7 +33,6 @@ fits-io = { workspace = true, optional = true, features = ["serde"] }
 latlong = { version = "0.1.3", features = ["serde"] }
 thiserror = "2.0"
 image = "0.25"
-medians = "3.0"
 imageproc = "0.26"
 kiddo = "5.2"
 log = "0.4"

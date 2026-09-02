@@ -2,6 +2,7 @@ use crate::primitives::Centroid;
 use crate::primitives::PixelPosition;
 use crate::star::ProfileFit;
 use crate::star::internal::background_map::BackgroundMap;
+use crate::star::internal::frame::Frame;
 use crate::star::internal::is_green::BayerChannel;
 use crate::star::internal::is_green::IsGreen;
 use crate::star::internal::list_detected_stars_bayer::SATURATION;
@@ -9,7 +10,6 @@ use crate::star::internal::psf::{
     ColourMoffat, ColourSample, EllipticalFit, GaussianFit, MoffatFit, Sample,
     colour_position_uncertainty, fit_colour_moffat, fit_elliptical_gaussian, fit_gaussian,
 };
-use image::{ImageBuffer, Luma};
 
 /// Extra pixels the profile fit sees beyond the moment aperture.
 ///
@@ -50,8 +50,8 @@ const FALLBACK_UNCERTAINTY: f64 = 1.0;
 /// two different scales is worse than one from a slightly less accurate but
 /// uniform measure. So the flux always comes from the elliptical Gaussian when
 /// there is one, whatever the Moffat did.
-pub fn bayer_centroid<T: IsGreen + BayerChannel + Send + Sync>(
-    image: &ImageBuffer<Luma<f64>, Vec<f64>>,
+pub fn bayer_centroid<F: Frame, T: IsGreen + BayerChannel + Send + Sync>(
+    image: &F,
     bg_map: &BackgroundMap,
     x0: u32,
     y0: u32,
@@ -88,7 +88,7 @@ pub fn bayer_centroid<T: IsGreen + BayerChannel + Send + Sync>(
             let x = x as u32;
             let y = y as u32;
 
-            let raw = image.get_pixel(x, y)[0];
+            let raw = image.get(x, y);
             let background = bg_map.at(x, y);
             let green = pattern.is_green(x, y);
 
@@ -197,6 +197,14 @@ pub fn bayer_centroid<T: IsGreen + BayerChannel + Send + Sync>(
         background: 0.0,
     };
 
+    // Every profile reports the aperture sum as its flux, not the fitted
+    // profile's integral. The flux exists to order a frame's stars the way the
+    // catalogue orders them, and the aperture sum does that better: on one
+    // frame the solve needed 289 quads with the Moffat's integrated flux and
+    // 15 with the aperture sum. It is also the same quantity whatever profile
+    // a star was measured with, so mixing profiles across a frame -- the full
+    // fit for the brightest, a cheaper one for the rest -- leaves the order
+    // intact, where mixing a Gaussian's integral with a Moffat's scrambled it.
     let from_moments = Centroid {
         position: PixelPosition { x: cx, y: cy },
         flux,
@@ -217,7 +225,7 @@ pub fn bayer_centroid<T: IsGreen + BayerChannel + Send + Sync>(
                     x: round.x,
                     y: round.y,
                 },
-                flux: round.flux(),
+                flux,
                 fwhm: round.fwhm(),
                 ..from_moments
             });
@@ -252,7 +260,7 @@ pub fn bayer_centroid<T: IsGreen + BayerChannel + Send + Sync>(
                         x: colour.x,
                         y: colour.y,
                     },
-                    flux: elliptical.flux(),
+                    flux,
                     fwhm: colour.fwhm(),
                     elongation: colour.elongation(),
                     position_angle: colour.position_angle(),
@@ -270,7 +278,7 @@ pub fn bayer_centroid<T: IsGreen + BayerChannel + Send + Sync>(
                     x: elliptical.x,
                     y: elliptical.y,
                 },
-                flux: elliptical.flux(),
+                flux,
                 fwhm: elliptical.fwhm(),
                 elongation: elliptical.elongation(),
                 position_angle: elliptical.position_angle(),
@@ -284,7 +292,7 @@ pub fn bayer_centroid<T: IsGreen + BayerChannel + Send + Sync>(
                 x: round.x,
                 y: round.y,
             },
-            flux: round.flux(),
+            flux,
             fwhm: round.fwhm(),
             elongation: 1.0,
             position_angle: 0.0,

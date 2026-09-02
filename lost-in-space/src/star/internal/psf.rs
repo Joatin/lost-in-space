@@ -70,9 +70,9 @@ pub struct GaussianFit {
 impl GaussianFit {
     /// Integrated flux, `amplitude * 2 * pi * sigma^2`.
     ///
-    /// This is the brightness measure to order stars by: it is what the star
-    /// actually delivered, independent of how much of it fitted inside the
-    /// aperture or survived clipping.
+    /// Only the tests read this: a measured star reports its aperture sum,
+    /// not the profile's integral, for the reasons `bayer_centroid` gives.
+    #[cfg(test)]
     pub fn flux(&self) -> f64 {
         self.amplitude * std::f64::consts::TAU * self.sigma * self.sigma
     }
@@ -269,6 +269,10 @@ impl EllipticalFit {
     }
 
     /// Integrated flux.
+    ///
+    /// Only the tests read this: a measured star reports its aperture sum,
+    /// not the profile's integral, for the reasons `bayer_centroid` gives.
+    #[cfg(test)]
     pub fn flux(&self) -> f64 {
         let determinant = self.determinant();
         if determinant <= 0.0 {

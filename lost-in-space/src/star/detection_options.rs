@@ -51,20 +51,82 @@ pub enum ProfileFit {
 pub struct DetectionOptions {
     /// How much effort to spend measuring each star's shape and position.
     pub profile: ProfileFit,
+    /// Measure this many of the frame's brightest detections with
+    /// [`ProfileFit::Full`] whatever `profile` says, and the rest with
+    /// `profile`.
+    ///
+    /// [`ProfileFit::Full`] is the only fit that measures elongation and
+    /// position angle, and it costs about five times what [`Circular`] does --
+    /// but a frame's *shape* is one number over the whole field, and a few
+    /// hundred bright stars determine it as well as ten thousand do. This is
+    /// the setting that buys the throughput of the cheap fit without going
+    /// blind to a drifting mount: the brightest stars keep the full profile,
+    /// which is also the set an index or a quad builder selects from.
+    ///
+    /// `None` -- the default -- fits every star with `profile`. A value at or
+    /// above the number of detections is the same as asking for
+    /// [`ProfileFit::Full`] outright.
+    ///
+    /// The brightest are chosen by aperture flux, which every detection gets
+    /// from a moments measurement before any profile is fitted.
+    ///
+    /// [`Circular`]: ProfileFit::Circular
+    pub shape_sample: Option<usize>,
 }
 
 impl DetectionOptions {
-    /// The fastest useful setting: positions from moments alone.
+    /// Moments only: the fastest measurement, and the least accurate.
     pub fn fast() -> Self {
         Self {
             profile: ProfileFit::Moments,
+            shape_sample: None,
         }
     }
 
-    /// Measures star shape as well as position.
+    /// The full profile on every star. The default.
     pub fn detailed() -> Self {
         Self {
             profile: ProfileFit::Full,
+            shape_sample: None,
+        }
+    }
+
+    /// What a plate solve needs, and no more.
+    ///
+    /// The brightest hundred stars get the full elliptical fit, so the
+    /// frame's shape is measured and its clipped cores are placed properly;
+    /// the rest a circular Gaussian, which places an unclipped star as well
+    /// as the full fit does at a fifth of the cost. On the frames measured
+    /// this brings detection from over a second to under a fifth of one, at
+    /// the same astrometric residual to within a few hundredths of an
+    /// arcsecond.
+    ///
+    /// A hundred rather than more because the brightest stars are the dear
+    /// ones to fit -- large, and clipped, so the fit works from bounds -- and
+    /// a frame's shape is one number. On three frames a hundred stars put the
+    /// elongation within 0.02 to 0.05 of what three hundred measured, and the
+    /// position angle within about ten degrees, which is the scatter of the
+    /// measurement itself across the saturated stars that dominate either
+    /// sample. Raise it with [`with_shape_sample`] for a steadier angle.
+    ///
+    /// [`with_shape_sample`]: DetectionOptions::with_shape_sample
+    ///
+    /// A faint tail measured by moments alone was tried too and dropped: it
+    /// saved a further forty milliseconds and cost a factor of three in the
+    /// residual, because the final fit has no way to weight those stars down.
+    pub fn for_solving() -> Self {
+        Self {
+            profile: ProfileFit::Circular,
+            shape_sample: Some(100),
+        }
+    }
+
+    /// The full fit for the brightest `stars` and this profile for the rest.
+    /// See [`DetectionOptions::shape_sample`].
+    pub fn with_shape_sample(self, stars: usize) -> Self {
+        Self {
+            shape_sample: Some(stars),
+            ..self
         }
     }
 }
@@ -78,5 +140,16 @@ mod tests {
         assert_eq!(DetectionOptions::default().profile, ProfileFit::Full);
         assert_eq!(DetectionOptions::fast().profile, ProfileFit::Moments);
         assert_eq!(DetectionOptions::detailed().profile, ProfileFit::Full);
+        assert_eq!(DetectionOptions::default().shape_sample, None);
+        assert_eq!(
+            DetectionOptions::default()
+                .with_shape_sample(200)
+                .shape_sample,
+            Some(200)
+        );
+
+        let solving = DetectionOptions::for_solving();
+        assert_eq!(solving.profile, ProfileFit::Circular);
+        assert_eq!(solving.shape_sample, Some(100));
     }
 }

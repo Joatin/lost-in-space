@@ -34,19 +34,48 @@ fn main() -> lost_in_space::Result<()> {
     drop(raw);
 
     let t = Instant::now();
-    // `PROFILE=moments|circular|full` prices the profile models against each other.
-    let profile = match std::env::var("PROFILE").as_deref() {
-        Ok("moments") => ProfileFit::Moments,
-        Ok("circular") => ProfileFit::Circular,
+    // `PROFILE=moments|circular|full` prices the profile models against the
+    // tiered default a solve uses; `SHAPE_SAMPLE=n` sets how many of the
+    // brightest get the full fit regardless.
+    let profile_named = |name: &str| match name {
+        "moments" => ProfileFit::Moments,
+        "circular" => ProfileFit::Circular,
         _ => ProfileFit::Full,
     };
-    let detected =
-        detect_stars_from_fits_image_hdu_with(fits.primary_hdu(), DetectionOptions { profile })?;
+    let mut options = match std::env::var("PROFILE") {
+        Ok(name) => DetectionOptions {
+            profile: profile_named(&name),
+            ..DetectionOptions::fast()
+        },
+        Err(_) => DetectionOptions::for_solving(),
+    };
+    if let Ok(sample) = std::env::var("SHAPE_SAMPLE") {
+        options.shape_sample = sample.parse().ok();
+    }
+    let detected = detect_stars_from_fits_image_hdu_with(fits.primary_hdu(), options)?;
     println!(
         "detect stars    {:>10.1?}  ({} stars)",
         t.elapsed(),
         detected.centroids.len()
     );
+    // The frame's shape, from whichever stars had theirs measured: a check
+    // that a smaller `SHAPE_SAMPLE` still sees what a larger one did.
+    let shaped: Vec<&lost_in_space::primitives::Centroid> = detected
+        .centroids
+        .iter()
+        .filter(|c| c.elongation != 1.0 || c.position_angle != 0.0)
+        .collect();
+    if !shaped.is_empty() {
+        let mean = |f: fn(&lost_in_space::primitives::Centroid) -> f64| {
+            shaped.iter().map(|c| f(c)).sum::<f64>() / shaped.len() as f64
+        };
+        println!(
+            "  shape: elongation {:.3}, angle {:.1} deg, over {} stars",
+            mean(|c| c.elongation),
+            mean(|c| c.position_angle).to_degrees(),
+            shaped.len()
+        );
+    }
 
     let t = Instant::now();
     let quads = build_image_quads(
@@ -61,12 +90,17 @@ fn main() -> lost_in_space::Result<()> {
         quads.len()
     );
 
+    // `NO_HINT=1` solves fully blind, ignoring the optics in the header.
     let header = fits.primary_hdu().header();
-    let hint = Some(ScaleHint::from_optics(
-        header.focal_length().unwrap(),
-        header.pixel_size_x_with_binning_in_microns().unwrap(),
-        0.2,
-    ));
+    let hint = if std::env::var("NO_HINT").is_ok() {
+        None
+    } else {
+        Some(ScaleHint::from_optics(
+            header.focal_length().unwrap(),
+            header.pixel_size_x_with_binning_in_microns().unwrap(),
+            0.2,
+        ))
+    };
 
     let t = Instant::now();
     let solution = solve(

@@ -1149,12 +1149,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "indxvec"
-version = "1.9.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f80ec91439747afc38510dd9ddac3d776f3485197b9b7d6cc81c719db5cd8faa"
-
-[[package]]
 name = "interpolate_name"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1308,7 +1302,6 @@ dependencies = [
  "kiddo",
  "latlong",
  "log",
- "medians",
  "memmap2",
  "proptest",
  "rand",
@@ -1352,15 +1345,6 @@ checksum = "8ea1f30cedd69f0a2954655f7188c6a834246d2bcf1e315e2ac40c4b24dc9519"
 dependencies = [
  "cfg-if",
  "rayon",
-]
-
-[[package]]
-name = "medians"
-version = "3.0.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0567e21750b99d3ddbc4f57fc09be39381785d8930405a9b29c20c4b34bdcc31"
-dependencies = [
- "indxvec",
 ]
 
 [[package]]

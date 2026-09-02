@@ -49,11 +49,15 @@ use super::PixelPosition;
 pub struct Centroid {
     /// Where the star sits, in pixels, to sub-pixel precision.
     pub position: PixelPosition,
-    /// Total brightness, in whatever units the frame carries.
+    /// Total brightness, in whatever units the frame carries: the
+    /// background-subtracted sum over the star's aperture, with clipped pixels
+    /// counted at the clipping level.
     ///
     /// Not calibrated against anything, so it means nothing on its own -- but
     /// it orders the stars in a frame by brightness, which is what picks the
-    /// ones worth building quads from.
+    /// ones worth building quads from. It is the same sum whichever profile
+    /// the star was measured with, so stars measured differently still order
+    /// together.
     pub flux: f64,
     /// Full width at half maximum, in pixels: how big the star looks.
     pub fwhm: f64,

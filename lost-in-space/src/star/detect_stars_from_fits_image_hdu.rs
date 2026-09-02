@@ -1,7 +1,9 @@
 use crate::star::internal::detect_stars_in_frame;
+use crate::star::internal::frame::FitsFrame;
 use crate::star::internal::is_green::Mono;
 use crate::star::{DetectedStars, DetectionOptions};
 use fits_io::hdu::ImageHDU;
+use fits_io::image::{Image, ImageData};
 
 /// Detects stars from a FITS (Flexible Image Transport System) image HDU (Header Data Unit).
 ///
@@ -43,14 +45,31 @@ pub fn detect_stars_from_fits_image_hdu_with<T: ImageHDU>(
     hdu: &T,
     options: DetectionOptions,
 ) -> crate::Result<DetectedStars> {
-    if let Some(image) = hdu.read_image(0).map_err(crate::Error::FitsIoError)? {
-        // A frame either names its colour filter array or has none, and a
-        // monochrome sensor is just the case where every pixel is usable.
-        match image.bayer_pattern() {
-            Some(pattern) => detect_stars_in_frame(image.normalized(), *pattern, options),
-            None => detect_stars_in_frame(image.normalized(), Mono, options),
-        }
-    } else {
-        Err(crate::Error::NoImageInFitsFile)
+    let Some(image) = hdu.read_image(0).map_err(crate::Error::FitsIoError)? else {
+        return Err(crate::Error::NoImageInFitsFile);
+    };
+
+    // Measured in the type the file stores, normalised pixel by pixel as it is
+    // read, rather than expanded into an `f64` copy of the whole frame first.
+    match &image {
+        Image::F64(data) => measure(data, options),
+        Image::F32(data) => measure(data, options),
+        Image::I32(data) => measure(data, options),
+        Image::I16(data) => measure(data, options),
+        Image::U8(data) => measure(data, options),
+    }
+}
+
+fn measure<T: image::Primitive + Sync>(
+    data: &ImageData<T>,
+    options: DetectionOptions,
+) -> crate::Result<DetectedStars> {
+    let frame = FitsFrame::new(data);
+
+    // A frame either names its colour filter array or has none, and a
+    // monochrome sensor is just the case where every pixel is usable.
+    match data.bayer_pattern() {
+        Some(pattern) => detect_stars_in_frame(&frame, *pattern, options),
+        None => detect_stars_in_frame(&frame, Mono, options),
     }
 }

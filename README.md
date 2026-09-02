@@ -16,16 +16,17 @@ keywords, so the rest of your pipeline can read it.
 
 ```sh
 $ lost-in-space solve frame.fit
-frame.fit: 6984x4660 px, 11313 stars detected
-solved against index-g12 in 259ms
-  centre        80.08529  33.96265
+frame.fit: 6984x4660 px, 11250 stars detected
+solved against index-g12 in 36.0ms
+  centre        80.08530  33.96265
+  mount said    80.51898  33.97922  (0.360° away)
   field         5.167 x 3.448°
-  plate scale   2.6634"/px
-  roll          -87.993°
+  plate scale   2.6633"/px
+  roll          -87.986°
   mirrored      false
-  matched       2458 stars (98.0 expected by chance)
-  residual      0.363" rms over 205 fitted stars
-  distortion    up to 4.98 px at the frame edge
+  matched       2458 stars (97.5 expected by chance)
+  residual      0.416" rms over 206 fitted stars
+  distortion    up to 5.20 px at the frame edge
 ```
 
 ## What it does
@@ -55,12 +56,12 @@ On frames from a 247 mm lens and a Canon EOS 90D, solved blind:
 
 | | |
 |---|---|
-| residual | **0.26" – 0.47"** rms, about 0.15 px |
-| matched stars | 2200 – 2500, against ~100 expected by chance |
-| time | 0.25 – 1.2 s with the header's optics; 0.3 – 7 s fully blind |
+| residual | **0.28" – 0.42"** rms, about 0.13 px |
+| matched stars | 2200 – 2500, against ~100 – 130 expected by chance |
+| time | about 0.25 s end to end, with or without the header's optics |
 
 The distortion model measures the same lens across frames pointed at different
-parts of the sky — 4.87 to 5.04 px at the frame edge — which is the check that it
+parts of the sky — 4.90 to 5.20 px at the frame edge — which is the check that it
 describes the optics rather than the particular stars it was fitted to.
 
 ## Getting started
@@ -214,7 +215,7 @@ collecting enough coincidences to look convincing.
 
 ## Status
 
-Blind and relative solving both work and are covered by 218 tests, including
+Blind and relative solving both work and are covered by 222 tests, including
 end-to-end solves of real frames and simulated ones across a range of field
 sizes, mirrored optics, saturated stars and missing detections.
 
