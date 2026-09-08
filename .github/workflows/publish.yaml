@@ -47,12 +47,18 @@ jobs:
       # Skipping a version that is already up keeps re-tagging harmless: the
       # step is the difference between an idempotent release and a red run
       # every time a tag is moved or a release is finished by hand.
+      #
+      # The skip asks cargo rather than the crates.io API. Asking the API meant
+      # a `curl` whose 403 -- crates.io refuses a request with no User-Agent --
+      # is indistinguishable here from "not published", so the check failed open
+      # and the publish ran anyway. Cargo checks the index before it packages
+      # anything, so this costs a second and has no contract to get wrong.
       - name: Publish
         run: |
-          version=$(cargo metadata --format-version 1 --no-deps \
-            | python3 -c "import json,sys; print(next(p['version'] for p in json.load(sys.stdin)['packages'] if p['name'] == 'lost-in-space'))")
-          if curl -sSf "https://crates.io/api/v1/crates/lost-in-space/$version" >/dev/null 2>&1; then
-            echo "lost-in-space $version is already published, nothing to do"
+          if output=$(cargo publish -p lost-in-space 2>&1); then
+            echo "$output"
           else
-            cargo publish -p lost-in-space
+            echo "$output"
+            echo "$output" | grep -q 'already exists on crates.io index' || exit 1
+            echo "Already published at this version, nothing to do"
           fi
