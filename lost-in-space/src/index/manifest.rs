@@ -5,18 +5,34 @@
 //! on demand. This module is the catalogue of what is published, kept beside
 //! the code that reads the files so the two cannot drift apart.
 
-/// Where release assets are fetched from.
+/// Where published indexes are fetched from.
 ///
 /// Overridable so a fork, a mirror, or a local file server can be used instead:
 /// set `LOST_IN_SPACE_INDEX_URL` to a base that the archive names below hang
 /// off.
-/// Where published indexes are fetched from.
 ///
 /// Tagged by index format rather than by crate version: the tag has to move
 /// whenever the format does, or `index fetch` hands back an archive this build
-/// refuses to open.
+/// refuses to open. It must also not move *before* the assets are uploaded --
+/// pointing at a tag that does not exist yet is a 404 on the first command in
+/// the README, which is how this was broken between v1 and v2.
 pub const DEFAULT_BASE_URL: &str =
-    "https://github.com/Joatin/lost-in-space/releases/download/indexes-v2";
+    "https://github.com/Joatin/lost-in-space/releases/download/indexes-v3";
+
+/// The largest single file a release asset can hold.
+///
+/// A published archive larger than this is split across numbered parts, which
+/// is the only reason [`PublishedIndex::parts`] exists. The limit belongs to
+/// the host rather than to the format, so it is written here rather than
+/// assumed anywhere in the reading code.
+pub const MAX_ASSET_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+/// How large a part is cut when an archive has to be split.
+///
+/// Comfortably under [`MAX_ASSET_BYTES`] rather than right at it: an upload
+/// that fails at 99% on the last byte of a two-gigabyte asset is a bad way to
+/// find out the limit was inclusive.
+pub const PART_BYTES: u64 = 1536 * 1024 * 1024;
 
 /// One published index.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -43,19 +59,29 @@ pub struct PublishedIndex {
     pub download_bytes: u64,
     /// Size once unpacked, in bytes.
     pub installed_bytes: u64,
-    /// Whether this index is published for download.
+    /// How many assets the archive is split across.
     ///
-    /// The deepest is not: release assets are capped at two gigabytes and it
-    /// compresses to nearly four, so it has to be built locally. It is listed
-    /// anyway, because knowing an index exists and how to get it is more useful
-    /// than pretending the series stops early.
-    pub published: bool,
+    /// One for everything that fits a single asset, which is most of the
+    /// series. The deepest index does not fit -- its star table alone is over
+    /// the limit, and no compressor closes that gap, because three quarters of
+    /// the table is mantissa bits of a position -- so it is cut into parts that
+    /// are concatenated back on the way in. Splitting is what keeps the whole
+    /// series fetchable rather than stopping it early at the host's file size.
+    pub parts: u32,
 }
 
 impl PublishedIndex {
-    /// File name of the published archive.
-    pub fn archive(&self) -> String {
-        format!("{}.tar.zst", self.name)
+    /// File names of the published assets, in the order they concatenate.
+    ///
+    /// A single-part archive keeps the plain name, so the common case is one
+    /// asset with no suffix to explain to anyone downloading it by hand.
+    pub fn archive_parts(&self) -> Vec<String> {
+        if self.parts <= 1 {
+            return vec![format!("{}.tar.zst", self.name)];
+        }
+        (0..self.parts)
+            .map(|part| format!("{}.tar.zst.part{part:02}", self.name))
+            .collect()
     }
 
     /// Whether this index has layers covering a field of `degrees`.
@@ -79,27 +105,27 @@ pub const PUBLISHED: &[PublishedIndex] = &[
         magnitude: 12.0,
         narrowest_field: 2.5,
         widest_field: 117.3,
-        download_bytes: 199087351,
-        installed_bytes: 252 * 1024 * 1024,
-        published: true,
+        download_bytes: 162733313,
+        installed_bytes: 227589416,
+        parts: 1,
     },
     PublishedIndex {
         name: "index-g14",
         magnitude: 14.0,
         narrowest_field: 1.2,
         widest_field: 5.0,
-        download_bytes: 952075595,
-        installed_bytes: 1126 * 1024 * 1024,
-        published: true,
+        download_bytes: 758263525,
+        installed_bytes: 1019569264,
+        parts: 1,
     },
     PublishedIndex {
         name: "index-g16",
         magnitude: 16.0,
         narrowest_field: 0.6,
         widest_field: 2.5,
-        download_bytes: 3900 * 1024 * 1024,
-        installed_bytes: 5017 * 1024 * 1024,
-        published: false,
+        download_bytes: 3235044985,
+        installed_bytes: 4343938736,
+        parts: 3,
     },
 ];
 
@@ -113,8 +139,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn archives_are_named_after_their_index() {
-        assert_eq!(PUBLISHED[0].archive(), "index-g12.tar.zst");
+    fn a_single_part_archive_is_named_after_its_index() {
+        let single = PublishedIndex {
+            parts: 1,
+            ..PUBLISHED[0]
+        };
+        assert_eq!(single.archive_parts(), ["index-g12.tar.zst"]);
+    }
+
+    /// Parts have to sort into the order they concatenate in, by name alone --
+    /// that is what makes `cat index-g16.tar.zst.part* | zstd -d | tar x` a
+    /// correct way to install one by hand.
+    #[test]
+    fn parts_are_named_in_the_order_they_join() {
+        let split = PublishedIndex {
+            name: "index-g16",
+            parts: 3,
+            ..PUBLISHED[2]
+        };
+        assert_eq!(
+            split.archive_parts(),
+            [
+                "index-g16.tar.zst.part00",
+                "index-g16.tar.zst.part01",
+                "index-g16.tar.zst.part02",
+            ]
+        );
+
+        let mut sorted = split.archive_parts();
+        sorted.sort();
+        assert_eq!(
+            sorted,
+            split.archive_parts(),
+            "parts do not sort into order"
+        );
     }
 
     /// The series must leave no gap: consecutive indexes have to overlap, or
@@ -159,19 +217,41 @@ mod tests {
         assert!(!g12.covers(g12.narrowest_field - 0.01));
     }
 
-    /// Every published index must be a smaller download than the next one is,
-    /// so the series reads as a ladder rather than a jumble.
-    /// Anything the manifest calls published has to fit what a release asset
-    /// can hold.
+    /// Every index has to be cut into enough parts that each one fits an asset.
+    ///
+    /// This is the check that keeps the series publishable. It used to be a
+    /// check that every index was *small enough*, which the deepest one failed
+    /// -- so it was marked unpublished and left to be built by hand. Splitting
+    /// turns a size the host will not take into a count of parts, and this test
+    /// is what says the count is high enough.
     #[test]
-    fn published_indexes_fit_a_release_asset() {
-        const LIMIT: u64 = 2 * 1024 * 1024 * 1024;
-        for index in PUBLISHED.iter().filter(|index| index.published) {
+    fn every_index_is_split_into_parts_a_release_asset_can_hold() {
+        for index in PUBLISHED {
+            let per_part = index.download_bytes.div_ceil(u64::from(index.parts).max(1));
             assert!(
-                index.download_bytes < LIMIT,
-                "{} is {} bytes, over the two gigabyte asset limit",
+                per_part <= MAX_ASSET_BYTES,
+                "{} is {} bytes over {} part(s), {} each -- over the {} byte asset limit",
                 index.name,
-                index.download_bytes
+                index.download_bytes,
+                index.parts,
+                per_part,
+                MAX_ASSET_BYTES
+            );
+        }
+    }
+
+    /// And not into more parts than it needs, which would just be litter.
+    #[test]
+    fn nothing_is_split_further_than_it_has_to_be() {
+        for index in PUBLISHED {
+            let needed = index.download_bytes.div_ceil(PART_BYTES).max(1);
+            assert_eq!(
+                u64::from(index.parts),
+                needed,
+                "{} is {} bytes, which wants {needed} part(s) of {PART_BYTES}, not {}",
+                index.name,
+                index.download_bytes,
+                index.parts
             );
         }
     }

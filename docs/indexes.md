@@ -34,12 +34,13 @@ Each index is a magnitude cut of Gaia DR3, propagated to epoch J2026.0.
 
 | index | magnitude | stars  | quads  | fields solved | download | installed |
 |-------|-----------|--------|--------|---------------|----------|-----------|
-| `g12` | G < 12    | 3.1 M  | 4.2 M  | 2.5° - 117°   | 190 MiB  | 252 MB    |
-| `g14` | G < 14    | 16.8 M | 16.8 M | 1.2° - 5°     | 908 MiB  | 1.1 GB    |
-| `g16` | G < 16    | 78 M   | 66 M   | 0.6° - 2.5°   | build it | 5.0 GB    |
+| `g12` | G < 12    | 3.1 M  | 4.2 M  | 2.5° - 117°   | 155 MiB  | 217 MB    |
+| `g14` | G < 14    | 16.8 M | 16.8 M | 1.2° - 5°     | 723 MiB  | 972 MB    |
+| `g16` | G < 16    | 78 M   | 66 M   | 0.6° - 2.5°   | 3.0 GiB  | 4.0 GB    |
 
-`g16` is not published: it compresses to about 3.9 GB, over the 2 GB limit on a
-release asset. Build it locally.
+All three are published, `g16` included. It is larger than the 2 GiB a release
+asset can hold, so it is split across numbered parts that `index fetch` joins
+back on the way in — see [Publishing one](#publishing-one).
 
 ### Use the shallowest index that covers your field
 
@@ -95,9 +96,10 @@ index-builder --catalogue ~/.cache/lost-in-space/gaia-dr3-g16 \
               --max-magnitude 12
 ```
 
-Building `g12` takes about a minute; `g14` about three. Every build verifies
-itself against the checksums it writes, so a half-written index is caught at
-build time rather than years later as a solve that quietly fails.
+On ten cores, `g12` takes 36 seconds, `g14` 85, and `g16` a little over six
+minutes. Every build verifies itself against the checksums it writes, so a
+half-written index is caught at build time rather than years later as a solve
+that quietly fails.
 
 Useful flags:
 
@@ -106,6 +108,50 @@ Useful flags:
 - `--depths` — build only these layers, for a smaller index over a narrower
   range of field sizes
 - `--near RA DEC RADIUS` — restrict to a cone, for quick experiments
+
+## Publishing one
+
+An index is published as a `.tar.zst` release asset. GitHub caps a single asset
+at 2 GiB, and the deepest index is larger than that compressed, so `index pack`
+cuts anything over the limit into numbered parts:
+
+```sh
+lost-in-space index pack ~/.cache/lost-in-space/index-g16 --out ./assets
+```
+
+It verifies the index first — a damaged file, or a directory holding files from
+two different builds, is caught here rather than by whoever downloads it — then
+writes the assets and prints the manifest entry describing them:
+
+```
+Verifying index-g16
+Packing 4143 MB at zstd level 19
+  index-g16.tar.zst.part00  1536 MB
+  index-g16.tar.zst.part01  1536 MB
+  index-g16.tar.zst.part02    13 MB
+```
+
+Upload every part to the release, then put the printed `download_bytes`,
+`installed_bytes` and `parts` into `PUBLISHED` in
+`lost-in-space/src/index/manifest.rs`. The part count is not cosmetic: it is how
+`index fetch` knows how many requests to make.
+
+**Cut the release tag before pointing the code at it.** `DEFAULT_BASE_URL` is
+tagged by index format — `indexes-v3` for this one — and a build whose tag has
+no assets behind it turns the first command in the README into a 404.
+
+### Doing it by hand
+
+The parts are consecutive slices of one compressed stream rather than archives
+in their own right, so they have to be joined before anything decompresses
+them. They are named to sort into the order they join in:
+
+```sh
+cat index-g16.tar.zst.part* | zstd -d | tar x -C ~/.cache/lost-in-space
+```
+
+A single-part index keeps the plain `index-g12.tar.zst` name, with no part
+suffix to think about.
 
 ## What the chunks hold
 
@@ -120,9 +166,9 @@ photometry bands:
 | `pmra`, `pmdec` | proper motion, propagated to `--epoch` |
 | `phot_bp_mean_mag`, `phot_rp_mean_mag` | colour |
 
-The index stores position, G magnitude and the `BP - RP` colour — the last in
-four bytes the star record already spent on alignment, so it is free. A solve
-returns it on every matched star.
+The index stores position, G magnitude and the `BP - RP` colour, in a twenty
+byte record: three `f32` for the direction, one for the magnitude, one for the
+colour. A solve returns the colour on every matched star.
 
 The individual BP and RP magnitudes are not kept, only their difference. For
 those, read a catalogue chunk directly through

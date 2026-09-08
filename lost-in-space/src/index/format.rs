@@ -25,7 +25,7 @@ use bytemuck::{Pod, Zeroable};
 use super::code::{CODE_MIN, CODE_SPAN};
 
 /// Bumped whenever the layout below changes incompatibly.
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
 
 pub const STAR_MAGIC: [u8; 8] = *b"LIS-STAR";
 pub const QUAD_MAGIC: [u8; 8] = *b"LIS-QUAD";
@@ -136,19 +136,40 @@ pub struct QuadLayerHeader {
 /// every geometric operation downstream is a dot or cross product, which
 /// removes the pole and RA-wraparound special cases entirely, and it saves two
 /// trigonometric calls per star at query time.
+///
+/// # Why the vector is single precision
+///
+/// A unit vector's components are all in `[-1, 1]`, so an `f32` resolves them
+/// to about 6e-8 -- a hundredth of an arcsecond on the sky. Measured residuals
+/// against real frames are 0.28" to 0.43" rms, so the stored position sits some
+/// thirty times below the noise the solver already lives with. Solving the
+/// three test frames before and after gives the same centre to every digit
+/// printed, the same plate scale, and a residual that moves by 0.009".
+///
+/// What it buys is size: the record is 20 bytes rather than 32, which takes the
+/// deepest index's star table from 2.91 to 2.04 GiB, and takes the same
+/// fraction off the working set of the verification loop, where every catalogue
+/// star in the field is projected for every candidate.
+///
+/// The vector is *close* to unit rather than exactly so -- rounding three
+/// components independently costs up to about 1e-7 of length. Everything that
+/// reads it either normalises (`hash_vec`), takes a ratio in which the length
+/// cancels (the gnomonic projection in [`crate::solve::Wcs`]), or uses the
+/// `atan2` form of the angle between two vectors, which has no domain to fall
+/// outside of. Adding an `acos(dot(a, b))` anywhere would be the one way to
+/// make this precision visible, as a `NaN`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct Star {
-    /// Direction on the sky, as a unit vector.
-    pub xyz: [f64; 3],
+    /// Direction on the sky, as a very nearly unit vector.
+    ///
+    /// Private because its precision is a storage decision rather than part of
+    /// the API: read it through [`Star::xyz`], which widens it to the `f64`
+    /// every geometric routine here works in.
+    unit: [f32; 3],
     /// Gaia G magnitude.
     pub mag: f32,
     /// Gaia `BP - RP` colour, or `NaN` where the catalogue had none.
-    ///
-    /// This word was padding: the record needs 32 bytes for its `f64`s to stay
-    /// aligned when the file is mapped, and four of them were spare. Colour
-    /// therefore costs nothing at all -- a G<16 table is the same 2.5 GB with
-    /// it as without.
     ///
     /// Read it through [`crate::index::StarTable::colour`], which turns the
     /// `NaN` into a `None` rather than letting it leak into arithmetic.
@@ -158,20 +179,31 @@ pub struct Star {
 impl Star {
     /// A star at a direction, with a magnitude and no colour.
     pub fn new(xyz: [f64; 3], mag: f32) -> Self {
-        Self {
-            xyz,
-            mag,
-            colour: f32::NAN,
-        }
+        Self::with_colour(xyz, mag, None)
     }
 
     /// A star with a `BP - RP` colour, where the catalogue had one.
     pub fn with_colour(xyz: [f64; 3], mag: f32, colour: Option<f32>) -> Self {
         Self {
-            xyz,
+            unit: [xyz[0] as f32, xyz[1] as f32, xyz[2] as f32],
             mag,
             colour: colour.unwrap_or(f32::NAN),
         }
+    }
+
+    /// Direction on the sky, as a unit vector.
+    ///
+    /// Widened from the stored `f32` triple. This is the position the index was
+    /// *built* against -- the builder rounds before it assigns a star to a
+    /// HEALPix cell -- so recomputing a cell from it here reproduces the
+    /// build's own answer rather than one that can differ at a cell boundary.
+    #[inline]
+    pub fn xyz(&self) -> [f64; 3] {
+        [
+            f64::from(self.unit[0]),
+            f64::from(self.unit[1]),
+            f64::from(self.unit[2]),
+        ]
     }
 }
 
@@ -216,7 +248,47 @@ mod tests {
 
     #[test]
     fn star_records_are_free_of_padding() {
-        assert_eq!(core::mem::size_of::<Star>(), 32);
+        assert_eq!(core::mem::size_of::<Star>(), 20);
+        assert_eq!(
+            core::mem::size_of::<Star>(),
+            core::mem::size_of::<[f32; 3]>() + 2 * core::mem::size_of::<f32>()
+        );
+    }
+
+    /// The stored vector has to survive the round trip to well inside the
+    /// solver's own noise floor. A hundredth of an arcsecond is some thirty
+    /// times finer than the 0.28" residuals measured against real frames.
+    #[test]
+    fn stored_positions_keep_hundredth_arcsecond_precision() {
+        const ARCSEC: f64 = std::f64::consts::PI / (180.0 * 3600.0);
+
+        let mut worst: f64 = 0.0;
+        // A spiral over the whole sphere, so poles and equator are both covered.
+        for step in 0..2_000 {
+            let z = 2.0 * (f64::from(step) + 0.5) / 2_000.0 - 1.0;
+            let radius = (1.0 - z * z).max(0.0).sqrt();
+            let phi = f64::from(step) * 2.399_963_2;
+            let xyz = [radius * phi.cos(), radius * phi.sin(), z];
+
+            let stored = Star::new(xyz, 10.0).xyz();
+            worst = worst.max(realpix::angular_distance(xyz, stored));
+        }
+
+        assert!(
+            worst < 0.01 * ARCSEC,
+            "worst position error was {:.4}\", over the hundredth of an arcsecond claimed",
+            worst / ARCSEC
+        );
+    }
+
+    /// Colour has to survive being stored beside a narrower position.
+    #[test]
+    fn colour_round_trips_and_absence_stays_absent() {
+        assert_eq!(
+            Star::with_colour([1.0, 0.0, 0.0], 8.0, Some(1.25)).colour,
+            1.25
+        );
+        assert!(Star::new([1.0, 0.0, 0.0], 8.0).colour.is_nan());
     }
 
     #[test]

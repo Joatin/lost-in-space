@@ -3,7 +3,11 @@ name: Publish to crates.io
 on:
   push:
     tags:
-      - "*"
+      # Version tags only. This used to be `*`, which meant the `indexes-vN`
+      # tag that carries the sky index assets also fired a crates.io publish --
+      # and in the worst order, since the crate points `index fetch` at a tag
+      # whose assets are not uploaded until after it is cut.
+      - "v[0-9]+.[0-9]+.[0-9]+"
   workflow_dispatch:
 
 env:

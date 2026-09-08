@@ -176,7 +176,7 @@ fn simulate(camera: &Camera, impairments: &Impairments, seed: u64) -> DetectedSt
         .into_iter()
         .map(|(_, star)| star)
         .filter(|star| {
-            camera.project(star.xyz).is_some_and(|(x, y)| {
+            camera.project(star.xyz()).is_some_and(|(x, y)| {
                 x >= 0.0 && y >= 0.0 && x < f64::from(WIDTH) && y < f64::from(HEIGHT)
             })
         })
@@ -188,7 +188,7 @@ fn simulate(camera: &Camera, impairments: &Impairments, seed: u64) -> DetectedSt
 
     let mut centroids = Vec::new();
     for star in visible.into_iter().skip(impairments.saturated).take(keep) {
-        let (x, y) = camera.project(star.xyz).unwrap();
+        let (x, y) = camera.project(star.xyz()).unwrap();
         centroids.push(Centroid {
             position: PixelPosition {
                 x: x + rng.random_range(-1.0..1.0) * impairments.noise,
@@ -254,7 +254,7 @@ fn check(name: &str, camera: &Camera, impairments: &Impairments, seed: u64) {
             for rows in layer.stars() {
                 let projected: Vec<Option<(f64, f64)>> = rows
                     .iter()
-                    .map(|row| camera.project(table.stars()[*row as usize].xyz))
+                    .map(|row| camera.project(table.stars()[*row as usize].xyz()))
                     .collect();
                 if !projected.iter().all(|p| {
                     p.is_some_and(|(x, y)| {
@@ -456,7 +456,7 @@ fn recovers_a_known_optical_distortion() {
     let mut checked = 0;
 
     for (_, star) in table.stars_within(camera.centre, radius) {
-        let Some((x, y)) = camera.project(star.xyz) else {
+        let Some((x, y)) = camera.project(star.xyz()) else {
             continue;
         };
         if x < 0.0 || y < 0.0 || x >= f64::from(WIDTH) || y >= f64::from(HEIGHT) {
@@ -464,7 +464,7 @@ fn recovers_a_known_optical_distortion() {
         }
         checked += 1;
 
-        let error = realpix::angular_distance(solution.wcs.pixel_to_sky(x, y), star.xyz)
+        let error = realpix::angular_distance(solution.wcs.pixel_to_sky(x, y), star.xyz())
             .to_degrees()
             * 3600.0;
         worst_arcsec = worst_arcsec.max(error);

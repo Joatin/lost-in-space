@@ -154,7 +154,7 @@ fn main() -> lost_in_space::Result<()> {
                     wcs.field_radius(width, height) * 1.4,
                 )
                 .into_iter()
-                .filter_map(|(_, star)| wcs.sky_to_pixel(star.xyz))
+                .filter_map(|(_, star)| wcs.sky_to_pixel(star.xyz()))
                 .collect();
 
             let mut votes = vec![0u32; bins * bins];
@@ -270,7 +270,7 @@ fn main() -> lost_in_space::Result<()> {
         let mut worst_code: f64 = 0.0;
 
         for rows in layer.stars() {
-            let positions = rows.map(|row| stars[row as usize].xyz);
+            let positions = rows.map(|row| stars[row as usize].xyz());
             let projected: Vec<Option<(f64, f64)>> =
                 positions.iter().map(|p| wcs.sky_to_pixel(*p)).collect();
 
@@ -346,7 +346,7 @@ fn main() -> lost_in_space::Result<()> {
                 if traced >= 3 {
                     break;
                 }
-                let positions = rows.map(|row| stars[row as usize].xyz);
+                let positions = rows.map(|row| stars[row as usize].xyz());
                 let projected: Vec<Option<(f64, f64)>> =
                     positions.iter().map(|p| wcs.sky_to_pixel(*p)).collect();
                 if !projected.iter().all(|p| {
@@ -494,7 +494,7 @@ fn score(
 
     for layer in index.layers() {
         for rows in layer.stars() {
-            let positions = rows.map(|row| stars[row as usize].xyz);
+            let positions = rows.map(|row| stars[row as usize].xyz());
             let projected: Vec<Option<(f64, f64)>> =
                 positions.iter().map(|p| wcs.sky_to_pixel(*p)).collect();
             if !projected
@@ -568,7 +568,7 @@ fn matched_pairs(
     let radius = wcs.field_radius(width, height);
     let mut pairs = Vec::new();
     for (_, star) in index.stars().stars_within(centre, radius) {
-        let Some((x, y)) = wcs.sky_to_pixel(star.xyz) else {
+        let Some((x, y)) = wcs.sky_to_pixel(star.xyz()) else {
             continue;
         };
         if x < 0.0 || y < 0.0 || x >= width || y >= height {
@@ -577,7 +577,7 @@ fn matched_pairs(
         let nearest = tree.nearest_one::<SquaredEuclidean>(&[x, y]);
         if nearest.distance <= radius_pixels * radius_pixels {
             let matched = pixels[nearest.item as usize];
-            pairs.push((matched[0], matched[1], star.xyz));
+            pairs.push((matched[0], matched[1], star.xyz()));
         }
     }
     pairs
@@ -598,7 +598,7 @@ fn count_matches(
         .stars_within(centre, radius)
         .into_iter()
         .filter(|(_, star)| {
-            wcs.sky_to_pixel(star.xyz).is_some_and(|(x, y)| {
+            wcs.sky_to_pixel(star.xyz()).is_some_and(|(x, y)| {
                 x >= 0.0
                     && y >= 0.0
                     && x < width

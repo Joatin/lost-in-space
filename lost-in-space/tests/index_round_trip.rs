@@ -139,7 +139,7 @@ fn round_trip(mirrored: bool, seed: u64) -> (usize, usize, f64) {
         let camera = Camera::new(ra, dec, roll, field_of_view, mirrored);
 
         for (quad_index, rows) in layer.stars().iter().enumerate() {
-            let positions = rows.map(|row| stars[row as usize].xyz);
+            let positions = rows.map(|row| stars[row as usize].xyz());
             if !positions.iter().all(|star| camera.sees(*star)) {
                 continue;
             }

@@ -116,7 +116,7 @@ fn main() -> lost_in_space::Result<()> {
 
     let mut residuals = Vec::new();
     index.stars().visit_within(centre, radius, |_, star| {
-        let Some((x, y)) = solution.wcs.sky_to_pixel(star.xyz) else {
+        let Some((x, y)) = solution.wcs.sky_to_pixel(star.xyz()) else {
             return true;
         };
         if x < 0.0 || y < 0.0 || x >= width || y >= height {

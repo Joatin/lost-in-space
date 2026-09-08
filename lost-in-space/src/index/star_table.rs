@@ -24,9 +24,11 @@ use super::format::{FORMAT_VERSION, STAR_MAGIC, Star, StarTableHeader};
 use crate::Error;
 
 /// Records are cast in place out of the mapping, so each section has to begin
-/// on a boundary its element type can be read from. The `u32` offset table has
-/// an odd length, which would otherwise leave the 8-byte-aligned [`Star`]
-/// records straddling a 4-byte boundary.
+/// on a boundary its element type can be read from. Two places need it: the
+/// `u32` offset table has an odd length, and the 20-byte [`Star`] record leaves
+/// the `u64` identifiers that follow it on a 4-byte boundary whenever the star
+/// count is odd. Either would be a panic in `cast_slice` rather than a wrong
+/// answer, but only on the tables that happen to land badly.
 const SECTION_ALIGN: usize = 8;
 
 const fn align_up(offset: usize) -> usize {
@@ -119,7 +121,7 @@ pub fn position_at_epoch(star: &RawStar, years: f64) -> Vec3 {
 
 /// Writes a star table to `path`.
 ///
-/// Peak memory is roughly 48 bytes per star -- about 4 GB for a G<16 Gaia
+/// Peak memory is roughly 36 bytes per star -- about 2.8 GB for a G<16 Gaia
 /// subset. The sort is in place, so that is the whole cost; a catalogue large
 /// enough to exceed available memory would need chunking into an external
 /// merge, which the format already supports since chunks would simply be
@@ -137,18 +139,17 @@ pub fn write_star_table(
     let mut keyed: Vec<(u64, f32, Star, u64)> = stars
         .into_par_iter()
         .map(|raw| {
-            let xyz = position_at_epoch(&raw, years);
-            let cell = layer.hash_vec(xyz);
             let colour = match (raw.bp_mag, raw.rp_mag) {
                 (Some(bp), Some(rp)) => Some(bp - rp),
                 _ => None,
             };
-            (
-                cell,
-                raw.mag,
-                Star::with_colour(xyz, raw.mag, colour),
-                raw.id,
-            )
+            let star = Star::with_colour(position_at_epoch(&raw, years), raw.mag, colour);
+            // Hash the position as *stored*, not as computed. The two differ by
+            // a hundredth of an arcsecond, which is nothing anywhere except at
+            // a cell boundary -- and there it would put a star in one cell here
+            // and in its neighbour when a reader recomputes the hash from the
+            // file. Quad layers assume those agree.
+            (layer.hash_vec(star.xyz()), raw.mag, star, raw.id)
         })
         .collect();
 
@@ -181,10 +182,19 @@ pub fn write_star_table(
     let offsets_bytes: &[u8] = bytemuck::cast_slice(&offsets);
     let padding = vec![0u8; align_up(offsets_bytes.len()) - offsets_bytes.len()];
 
+    // The star records are 20 bytes each, so an odd count leaves the `u64`
+    // identifiers four bytes short of their alignment. Pad rather than reorder
+    // the sections: identifiers are read only when a caller asks which star it
+    // matched, and keeping them last leaves the records contiguous with the
+    // offsets that address them.
+    let star_bytes: &[u8] = bytemuck::cast_slice(&star_records);
+    let id_padding = vec![0u8; align_up(star_bytes.len()) - star_bytes.len()];
+
     let mut hasher = blake3::Hasher::new();
     hasher.update(offsets_bytes);
     hasher.update(&padding);
-    hasher.update(bytemuck::cast_slice(&star_records));
+    hasher.update(star_bytes);
+    hasher.update(&id_padding);
     hasher.update(bytemuck::cast_slice(&ids));
 
     let header = StarTableHeader {
@@ -203,7 +213,8 @@ pub fn write_star_table(
     writer.write_all(bytemuck::bytes_of(&header))?;
     writer.write_all(offsets_bytes)?;
     writer.write_all(&padding)?;
-    writer.write_all(bytemuck::cast_slice(&star_records))?;
+    writer.write_all(star_bytes)?;
+    writer.write_all(&id_padding)?;
     writer.write_all(bytemuck::cast_slice(&ids))?;
     writer.flush()?;
 
@@ -218,6 +229,7 @@ pub struct StarTable {
     offsets_at: usize,
     offsets_end: usize,
     stars_at: usize,
+    stars_end: usize,
     ids_at: usize,
 }
 
@@ -255,7 +267,8 @@ impl StarTable {
         let offsets_at = size_of::<StarTableHeader>();
         let offsets_end = offsets_at + (layer.n_hash() as usize + 1) * size_of::<u32>();
         let stars_at = align_up(offsets_end);
-        let ids_at = stars_at + header.n_stars as usize * size_of::<Star>();
+        let stars_end = stars_at + header.n_stars as usize * size_of::<Star>();
+        let ids_at = align_up(stars_end);
         let end = ids_at + header.n_stars as usize * size_of::<u64>();
 
         if map.len() < end {
@@ -269,6 +282,7 @@ impl StarTable {
             offsets_at,
             offsets_end,
             stars_at,
+            stars_end,
             ids_at,
         })
     }
@@ -314,7 +328,9 @@ impl StarTable {
 
     /// Every star, ordered by HEALPix cell so a cone is a contiguous slice.
     pub fn stars(&self) -> &[Star] {
-        bytemuck::cast_slice(&self.map[self.stars_at..self.ids_at])
+        // To `stars_end`, not to `ids_at`: any alignment padding between the
+        // two sections is not a whole record and would fail the cast.
+        bytemuck::cast_slice(&self.map[self.stars_at..self.stars_end])
     }
 
     /// Gaia source identifiers, parallel to [`StarTable::stars`].
@@ -386,8 +402,8 @@ impl StarTable {
             let start = offsets[cells.start as usize] as usize;
             let end = offsets[cells.end as usize] as usize;
             for (row, star) in (start..end).zip(&stars[start..end]) {
-                let dot =
-                    star.xyz[0] * centre[0] + star.xyz[1] * centre[1] + star.xyz[2] * centre[2];
+                let xyz = star.xyz();
+                let dot = xyz[0] * centre[0] + xyz[1] * centre[1] + xyz[2] * centre[2];
                 if dot >= cos_radius && !visit(row as u32, star) {
                     stop = true;
                     return;
@@ -410,8 +426,8 @@ impl StarTable {
             let start = offsets[cells.start as usize] as usize;
             let end = offsets[cells.end as usize] as usize;
             for (row, star) in (start..end).zip(&stars[start..end]) {
-                let dot =
-                    star.xyz[0] * centre[0] + star.xyz[1] * centre[1] + star.xyz[2] * centre[2];
+                let xyz = star.xyz();
+                let dot = xyz[0] * centre[0] + xyz[1] * centre[1] + xyz[2] * centre[2];
                 if dot >= cos_radius {
                     found.push((row as u32, *star));
                 }
@@ -488,7 +504,7 @@ mod tests {
 
         let mut previous_cell = 0;
         for (row, star) in table.stars().iter().enumerate() {
-            let cell = layer.hash_vec(star.xyz);
+            let cell = layer.hash_vec(star.xyz());
             assert!(cell >= previous_cell, "row {row} breaks cell ordering");
             if cell == previous_cell && row > 0 {
                 let earlier = table.stars()[row - 1];
@@ -498,6 +514,78 @@ mod tests {
                 );
             }
             previous_cell = cell;
+        }
+    }
+
+    /// Stars whose cell changes when the position is rounded must still be
+    /// filed under the cell a reader will compute.
+    ///
+    /// Storing the direction as `f32` moves it by up to a hundredth of an
+    /// arcsecond, and a star that sits within that of a cell boundary crosses
+    /// it. Nothing about the position is meaningfully wrong afterwards -- but
+    /// the offset table says which rows belong to a cell, and a reader
+    /// recomputing the hash from the file has to land on the same one, or a
+    /// cone search misses a star that is right there and a quad layer names a
+    /// row that is not where it was told to look. The builder settles it by
+    /// hashing the position it is about to *write*, and this is the test that
+    /// says so: it hunts down stars that actually straddle a boundary and then
+    /// checks the table filed them the way a reader will read them.
+    #[test]
+    fn stars_on_a_cell_boundary_are_filed_where_a_reader_will_look() {
+        const ORDER: u8 = 5;
+        let layer = nested::get(ORDER);
+
+        // A star has to fall within about 1e-7 radians of a boundary for
+        // rounding to move it across, and an order 5 cell is some 2e-2 radians
+        // across, so this is a few in a million. Search for them rather than
+        // hoping: a test that never hits the case it is named for is worse
+        // than no test, because it reads as coverage.
+        let mut rng = StdRng::seed_from_u64(11);
+        let mut straddling = Vec::new();
+        for index in 0..3_000_000u64 {
+            let ra_deg = rng.random_range(0.0..360.0);
+            let dec_deg = rng.random_range(-1.0f64..1.0).asin().to_degrees();
+
+            let raw = RawStar {
+                id: index,
+                ra_deg,
+                dec_deg,
+                mag: 10.0,
+                pm_ra_cos_dec: 0.0,
+                pm_dec: 0.0,
+                bp_mag: None,
+                rp_mag: None,
+            };
+            let exact = position_at_epoch(&raw, 0.0);
+            if layer.hash_vec(exact) != layer.hash_vec(Star::new(exact, 10.0).xyz()) {
+                straddling.push(raw);
+                if straddling.len() == 16 {
+                    break;
+                }
+            }
+        }
+
+        assert!(
+            !straddling.is_empty(),
+            "found no star whose cell moves when the position is rounded, so this test proves \
+             nothing -- the search is broken, not the format"
+        );
+
+        // Bulk the table out so the straddling stars are not the whole of it.
+        let found = straddling.len();
+        let mut stars = random_stars(5_000, 12);
+        stars.extend(straddling);
+
+        let (_dir, table) = build(stars, ORDER);
+        for cell in layer.iter() {
+            for star in &table.stars()[table.cell_rows(cell)] {
+                assert_eq!(
+                    layer.hash_vec(star.xyz()),
+                    cell,
+                    "a star filed under cell {cell} reads back as another cell's, over {found} \
+                     known boundary cases"
+                );
+            }
         }
     }
 
@@ -511,7 +599,7 @@ mod tests {
             let rows = table.cell_rows(cell);
             total += rows.len();
             for star in &table.stars()[rows] {
-                assert_eq!(layer.hash_vec(star.xyz), cell);
+                assert_eq!(layer.hash_vec(star.xyz()), cell);
             }
         }
         assert_eq!(total, table.len());
@@ -524,7 +612,7 @@ mod tests {
 
         for cell in coarse.iter() {
             for star in &table.stars()[table.rows_at_depth(3, cell)] {
-                assert_eq!(coarse.hash_vec(star.xyz), cell);
+                assert_eq!(coarse.hash_vec(star.xyz()), cell);
             }
         }
     }
@@ -556,7 +644,9 @@ mod tests {
                 .iter()
                 .enumerate()
                 .filter(|(_, star)| {
-                    star.xyz[0] * centre[0] + star.xyz[1] * centre[1] + star.xyz[2] * centre[2]
+                    star.xyz()[0] * centre[0]
+                        + star.xyz()[1] * centre[1]
+                        + star.xyz()[2] * centre[2]
                         >= cos_radius
                 })
                 .map(|(row, _)| row as u32)
@@ -721,11 +811,16 @@ mod tests {
         }
     }
 
-    /// Colour rides in the four bytes the record already spent on alignment, so
-    /// carrying it must not make the table any larger.
+    /// The record is exactly its five words with nothing between them.
+    ///
+    /// Colour is no longer free, as it was when the position was a `[f64; 3]`
+    /// and left four bytes of alignment padding spare: it is now a fifth of the
+    /// record, about 310 MB on a G<16 table. Kept anyway -- it is what lets a
+    /// solve hand back a temperature for every matched star, and re-reading the
+    /// catalogue for it costs a great deal more than 310 MB.
     #[test]
-    fn colour_costs_no_space() {
-        assert_eq!(size_of::<Star>(), 32);
+    fn the_record_is_five_words_and_no_padding() {
+        assert_eq!(size_of::<Star>(), 20);
     }
 
     #[test]

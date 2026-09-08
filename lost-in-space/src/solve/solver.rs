@@ -445,8 +445,8 @@ pub fn solve(
                     if let Some(hint) = options.scale_hint {
                         let stars_table = catalogue.stars();
                         let separation = realpix::angular_distance(
-                            stars_table[candidate.stars[0] as usize].xyz,
-                            stars_table[candidate.stars[1] as usize].xyz,
+                            stars_table[candidate.stars[0] as usize].xyz(),
+                            stars_table[candidate.stars[1] as usize].xyz(),
                         );
                         if quad.baseline > 0.0 && !hint.contains(separation / quad.baseline) {
                             continue;
@@ -461,7 +461,7 @@ pub fn solve(
                         .zip(candidate.stars)
                         .map(|(slot, row)| {
                             let [x, y] = quad.pixels[*slot as usize];
-                            (x, y, catalogue.stars()[row as usize].xyz)
+                            (x, y, catalogue.stars()[row as usize].xyz())
                         })
                         .collect();
 
@@ -616,7 +616,7 @@ fn gather_matched(
     let mut matched = Vec::new();
     stars.visit_within(centre, radius, |position, star| {
         let position = position as usize;
-        let Some((x, y)) = wcs.sky_to_pixel(star.xyz) else {
+        let Some((x, y)) = wcs.sky_to_pixel(star.xyz()) else {
             return true;
         };
         if x < 0.0 || y < 0.0 || x >= width || y >= height {
@@ -630,7 +630,7 @@ fn gather_matched(
                 id: stars.id(position).unwrap_or(0),
                 pixel,
                 predicted: [x, y],
-                direction: star.xyz,
+                direction: star.xyz(),
                 magnitude: star.mag,
                 colour: stars.colour(position),
             });
@@ -677,7 +677,7 @@ fn evaluate(
     const MINIMUM_PER_CHECKPOINT: usize = 4;
 
     index.stars().visit_within(centre, radius, |_, star| {
-        let Some((x, y)) = wcs.sky_to_pixel(star.xyz) else {
+        let Some((x, y)) = wcs.sky_to_pixel(star.xyz()) else {
             return true;
         };
         if x < 0.0 || y < 0.0 || x >= width || y >= height {
@@ -688,7 +688,7 @@ fn evaluate(
         let nearest = tree.nearest_one::<SquaredEuclidean>(&[x, y]);
         if nearest.distance <= radius_squared {
             let matched = pixels[nearest.item as usize];
-            pairs.push((matched[0], matched[1], star.xyz));
+            pairs.push((matched[0], matched[1], star.xyz()));
             pair_clipped.push(clipped[nearest.item as usize]);
             pair_uncertainty.push(uncertainty[nearest.item as usize]);
         }

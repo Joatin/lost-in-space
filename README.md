@@ -16,17 +16,17 @@ keywords, so the rest of your pipeline can read it.
 
 ```sh
 $ lost-in-space solve frame.fit
-frame.fit: 6984x4660 px, 11250 stars detected
-solved against index-g12 in 36.0ms
+frame.fit: 6984x4660 px, 11248 stars detected
+solved against index-g12 in 24.3ms
   centre        80.08530  33.96265
   mount said    80.51898  33.97922  (0.360° away)
   field         5.167 x 3.448°
   plate scale   2.6633"/px
   roll          -87.986°
   mirrored      false
-  matched       2458 stars (97.5 expected by chance)
-  residual      0.416" rms over 206 fitted stars
-  distortion    up to 5.20 px at the frame edge
+  matched       2459 stars (97.5 expected by chance)
+  residual      0.425" rms over 206 fitted stars
+  distortion    up to 5.21 px at the frame edge
 ```
 
 ## What it does
@@ -45,8 +45,8 @@ solved against index-g12 in 36.0ms
   Bayer mosaic, with saturated cores handled rather than discarded. Monochrome
   sensors and ordinary images work too.
 - **Colour.** Each matched star comes back with its Gaia `BP - RP`, carried in
-  the index at no cost in size. Catalogue chunks can also be read directly, for
-  the individual BP and RP magnitudes.
+  the index. Catalogue chunks can also be read directly, for the individual BP
+  and RP magnitudes.
 - Pure Rust, parallel via [`rayon`](https://crates.io/crates/rayon), no runtime
   dependencies beyond the index files.
 
@@ -56,7 +56,7 @@ On frames from a 247 mm lens and a Canon EOS 90D, solved blind:
 
 | | |
 |---|---|
-| residual | **0.28" – 0.42"** rms, about 0.13 px |
+| residual | **0.28" – 0.43"** rms, 0.11 – 0.16 px |
 | matched stars | 2200 – 2500, against ~100 – 130 expected by chance |
 | time | about 0.25 s end to end, with or without the header's optics |
 
@@ -69,8 +69,8 @@ describes the optics rather than the particular stars it was fitted to.
 Solving needs a sky index — too large to ship in the crate, so it is downloaded:
 
 ```sh
-cargo install lost-in-space-cli      # installs the `lost-in-space` binary
-lost-in-space index fetch g12        # 190 MiB, verified after unpacking
+cargo install --git https://github.com/Joatin/lost-in-space lost-in-space-cli
+lost-in-space index fetch g12        # 155 MiB, verified after unpacking
 lost-in-space solve frame.fit        # finds the index automatically
 lost-in-space solve frame.fit --wcs  # and writes frame.wcs beside it
 ```
@@ -81,9 +81,9 @@ is far slower on a wide field. Use the shallowest one that covers you.
 
 | your field    | index | download |
 |---------------|-------|----------|
-| 2.5° - 117°   | `g12` | 190 MiB  |
-| 1.2° - 5°     | `g14` | 908 MiB  |
-| 0.6° - 2.5°   | `g16` | build it |
+| 2.5° - 117°   | `g12` | 155 MiB  |
+| 1.2° - 5°     | `g14` | 723 MiB  |
+| 0.6° - 2.5°   | `g16` | 3.0 GiB  |
 
 These are measured ranges, not geometric ones. `lost-in-space index list` prints
 what an index's layers *reach*, which is wider at both ends — every index holds
@@ -170,8 +170,9 @@ for star in &solution.matched {
 }
 ```
 
-Colour rides in four bytes the star record already spent on alignment, so it
-costs nothing: a G<16 table is the same size with it as without.
+Colour is four of the twenty bytes a star record spends — about 310 MB on a
+G<16 table. Worth it: the alternative is re-reading the catalogue chunk a star
+came from, which costs a great deal more than that.
 
 For anything the index does not keep — the individual BP and RP magnitudes,
 proper motions — read the catalogue chunks directly:

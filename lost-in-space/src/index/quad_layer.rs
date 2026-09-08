@@ -191,10 +191,10 @@ fn gather(table: &StarTable, depth: u8, cell: u64, options: &LayerOptions) -> Ve
         for row in table.rows_at_depth(depth, target) {
             let star = stars[row];
             thinner.insert(
-                children.hash_vec(star.xyz),
+                children.hash_vec(star.xyz()),
                 Candidate {
                     row: row as u32,
-                    xyz: star.xyz,
+                    xyz: star.xyz(),
                     mag: star.mag,
                 },
             );
@@ -450,7 +450,7 @@ pub fn build_quad_layer(
             }
         }
         for rows in cell_quads {
-            let positions = rows.map(|row| stars[row as usize].xyz);
+            let positions = rows.map(|row| stars[row as usize].xyz());
             // Recomputing the code from the stored rows keeps the file
             // self-consistent by construction: what is written is exactly what
             // reading the file back and recomputing would produce.
@@ -847,7 +847,7 @@ mod tests {
 
         let stars = fixture.table.stars();
         for (code, rows) in fixture.layer.codes().iter().zip(fixture.layer.stars()) {
-            let positions = rows.map(|row| stars[row as usize].xyz);
+            let positions = rows.map(|row| stars[row as usize].xyz());
             let recomputed = QuadCode::from_stars(&positions).expect("stored quad is valid");
             assert_eq!(&recomputed.values, code, "code does not match its stars");
         }
@@ -862,8 +862,8 @@ mod tests {
         let stars = fixture.table.stars();
 
         for rows in fixture.layer.stars() {
-            let a = stars[rows[0] as usize].xyz;
-            let b = stars[rows[1] as usize].xyz;
+            let a = stars[rows[0] as usize].xyz();
+            let b = stars[rows[1] as usize].xyz();
             let separation = realpix::angular_distance(a, b);
             assert!(
                 separation >= min_scale * 0.999 && separation <= max_scale * 1.001,
@@ -908,7 +908,7 @@ mod tests {
         for rows in fixture.layer.stars() {
             let centroid = normalise(
                 rows.iter()
-                    .fold([0.0; 3], |sum, row| add(sum, stars[*row as usize].xyz)),
+                    .fold([0.0; 3], |sum, row| add(sum, stars[*row as usize].xyz())),
             )
             .unwrap();
             *per_subcell.entry(children.hash_vec(centroid)).or_insert(0) += 1;

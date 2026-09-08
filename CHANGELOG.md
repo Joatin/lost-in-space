@@ -1,17 +1,23 @@
 # Changelog
 
-## 0.2.0 — unreleased
+## 0.2.0 — 2026-09-08
 
 Everything below is new since 0.1.0, which predates the index format, the
 solver, and most of the crate.
 
 ### Breaking
 
-- **The sky index format is version 2, and version 1 files are refused.** Star
-  records carry a `BP - RP` colour, which fits in four bytes the record already
-  spent on alignment, so an index is no larger than before. Existing indexes
-  must be rebuilt or re-fetched; the CLI names the file and the reason rather
-  than reporting that no index was found.
+- **The sky index format is version 3, and earlier files are refused.** A star
+  record is 20 bytes rather than 32: the direction is three `f32` where it was
+  three `f64`. A unit vector's components lie in `[-1, 1]`, where an `f32`
+  resolves them to about a hundredth of an arcsecond -- some thirty times finer
+  than the 0.28" to 0.43" residuals measured against real frames, so no solve
+  can tell the difference. Version 2 added the `BP - RP` colour every matched
+  star comes back with. Existing indexes must be rebuilt or re-fetched; the CLI
+  names the file and the reason rather than reporting that no index was found.
+- `Star::xyz` is a method rather than a field, returning the stored direction
+  widened to `[f64; 3]`. The narrower storage is not part of the API, so a
+  future change of precision need not be another breaking one.
 - `Centroid::position` is a `PixelPosition` rather than a
   `latlong::TangentPosition`. It always held pixels, and a type whose name says
   tangent plane invited a mistake worth a factor of the plate scale.
@@ -46,10 +52,21 @@ solver, and most of the crate.
 - **Colour.** Gaia `BP - RP` on every matched star, and
   `catalog::read_gaia_csv` for reading catalogue chunks directly, including the
   individual BP and RP magnitudes the index does not keep.
-- **Published index series** and `lost-in-space index fetch`.
+- **Published index series** and `lost-in-space index fetch`. **The whole series
+  is published now, `g16` included.** It compresses to 3.0 GiB, over the 2 GiB
+  a release asset can hold, so `index pack` cuts an archive into numbered parts
+  and `index fetch` joins them back as it downloads -- the parts are slices of
+  one compressed stream, so they are concatenated before zstd sees them and
+  nothing but the unpacked index ever touches the disk. `g16` used to be listed
+  as "build it locally" for want of this.
+- **`lost-in-space index pack`** turns a built index into the assets it is
+  published as: it verifies the index, compresses it, splits it if it must, and
+  prints the manifest entry describing what it wrote, so the sizes the CLI
+  quotes cannot drift from the files that were uploaded.
 - Monochrome sensors and ordinary images, not only Bayer FITS frames.
 - Relative solving at any rotation, including across a meridian flip.
-- `lost-in-space-cli`, so the binary can be installed from crates.io.
+- `lost-in-space-cli`, the `lost-in-space` binary. It lives in this repository
+  rather than on crates.io for now, so it is installed from the git URL.
 
 ### Fixed
 
@@ -84,16 +101,24 @@ solver, and most of the crate.
     centre -- fifty to seventy stars per frame listed twice. The search tried
     3, 7 and 65 quads on the three test frames afterwards, against 289, 14 and
     5258 before.
-- **A relative solve takes about a millisecond** after detection, where it took
-  95 ms. Quads come from the brightest three hundred stars of each frame,
+- **A relative solve takes a third of a millisecond** after detection, where it
+  took 95 ms. Quads come from the brightest three hundred stars of each frame,
   candidates are judged on the brightest five hundred against a tree of the
-  other frame's brightest fifteen hundred, and only a candidate that passes is
-  refitted, on the brightest three thousand. An unrelated pair is rejected in
+  other frame's brightest fifteen hundred, and a candidate that passes is
+  refitted once more on those same five hundred. An unrelated pair is rejected in
   under a millisecond. The duplicate centroids above were most of the old cost:
   both frames carried the same ones, and their degenerate quads matched each
   other by shape at random, two hundred times before the true match. The
   reference frame of a batch now gets the identity outright rather than being
   matched against itself.
+- The final refit uses the five hundred stars a candidate was judged on, rather
+  than three thousand against a fresh tree of nine thousand. **1.06 ms to
+  0.33 ms**, and the answer is *better*: measured over every one of the 10724
+  stars the two test frames share, not over the stars the fit was given, it
+  registers them at 0.749 px rms where the larger fit managed 0.775 px. Four
+  parameters are already over-determined by five hundred stars, so the faint
+  thousands beyond them added no constraint worth having -- only their poorer
+  centroids, which pulled the fit about.
 - Three smaller cuts, each a fifth to a half of its stage: the peak scan
   dismisses sky pixels against a per-tile floor before interpolating the
   background map; the background gather steps straight along the green sites

@@ -137,12 +137,12 @@ fn simulate(
 
     let mut visible = Vec::new();
     index.stars().visit_within(centre, radius, |_, star| {
-        let depth = dot(star.xyz, centre);
+        let depth = dot(star.xyz(), centre);
         if depth <= 0.0 {
             return true;
         }
-        let x = dot(star.xyz, east) / depth / scale;
-        let y = dot(star.xyz, north) / depth / scale;
+        let x = dot(star.xyz(), east) / depth / scale;
+        let y = dot(star.xyz(), north) / depth / scale;
         let (x, y) = (x * cos_roll - y * sin_roll, x * sin_roll + y * cos_roll);
         let y = if mirrored { -y } else { y };
         let (x, y) = (x + f64::from(WIDTH) / 2.0, y + f64::from(HEIGHT) / 2.0);
