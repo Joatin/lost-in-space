@@ -39,5 +39,20 @@ jobs:
       - run: rustup update stable && rustup default stable
       - name: Login
         run: echo "${{ secrets.CRATES_IO_API_TOKEN }}" | cargo login
+      # The library only. A bare `cargo publish` in this workspace publishes
+      # every member that is publishable, which would take `lost-in-space-cli`
+      # to crates.io as well -- it is installed from the git URL instead, and
+      # publishing it is a decision rather than a side effect of tagging.
+      #
+      # Skipping a version that is already up keeps re-tagging harmless: the
+      # step is the difference between an idempotent release and a red run
+      # every time a tag is moved or a release is finished by hand.
       - name: Publish
-        run: cargo publish
+        run: |
+          version=$(cargo metadata --format-version 1 --no-deps \
+            | python3 -c "import json,sys; print(next(p['version'] for p in json.load(sys.stdin)['packages'] if p['name'] == 'lost-in-space'))")
+          if curl -sSf "https://crates.io/api/v1/crates/lost-in-space/$version" >/dev/null 2>&1; then
+            echo "lost-in-space $version is already published, nothing to do"
+          else
+            cargo publish -p lost-in-space
+          fi
