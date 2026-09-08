@@ -89,8 +89,7 @@ impl UnresolvedPlate {
     /// different night, a different focal length. A shape match proposes four
     /// star pairs, those give a transform, and the transform is accepted only
     /// if it puts a large share of the brightest stars on top of each other.
-    /// The answer is then refitted on the brightest few thousand stars that
-    /// agree.
+    /// The answer is then refitted on the brightest few hundred that agree.
     ///
     /// Both frames are assumed to have the same handedness, which two exposures
     /// through one optical train do. A mirrored pair cannot be expressed by the
@@ -123,14 +122,6 @@ impl UnresolvedPlate {
         /// More than `JUDGE_STARS`, since the two frames need not reach the
         /// same depth and the other's ordering will not be quite this one's.
         const TARGET_STARS: usize = 1_500;
-        /// How many of this frame's brightest stars the accepted transform is
-        /// refitted on, against three times as many of the other's.
-        ///
-        /// Four parameters from three thousand well-measured stars are known
-        /// to well inside the centroid noise; the faint tail would add a
-        /// tenth of a percent to that precision and most of the cost, since
-        /// each star is one tree lookup.
-        const REFIT_STARS: usize = 3_000;
 
         if self.centroids.len() < MIN_INLIERS || plate.centroids.len() < MIN_INLIERS {
             return None;
@@ -214,21 +205,26 @@ impl UnresolvedPlate {
                         continue;
                     }
 
-                    // Refit on the bright end of the whole frame, so the answer
-                    // rests on far more than the stars that found it.
-                    let refit_stars = &self.centroids[..self.centroids.len().min(REFIT_STARS)];
-                    let refit_targets: Vec<[f64; 2]> = plate
-                        .centroids
-                        .iter()
-                        .take(3 * REFIT_STARS)
-                        .map(|centroid| [centroid.position.x, centroid.position.y])
-                        .collect();
-                    let refit_tree = ImmutableKdTree::new_from_slice(&refit_targets);
+                    // One more pass over the same stars, now that `settled` is
+                    // a far better starting point than the four that found it:
+                    // stars that were outside the match radius under the rough
+                    // transform come inside it here.
+                    //
+                    // The same few hundred stars, deliberately. This used to
+                    // refit on three thousand against a fresh tree of nine
+                    // thousand, which cost most of the solve and made the
+                    // answer slightly worse: measured over every one of the
+                    // 10724 stars two test frames share, the small fit
+                    // registers them at 0.749 px rms and the large one at
+                    // 0.775. Four parameters are over-determined by five
+                    // hundred stars either way, so the faint thousands added
+                    // no constraint worth having -- only their poorer
+                    // centroids, which pulled the fit about.
                     let transform = refit(
-                        refit_stars,
+                        judged,
                         &settled,
                         &plate.centroids,
-                        &refit_tree,
+                        &target_tree,
                         MATCH_RADIUS,
                     )?;
 
