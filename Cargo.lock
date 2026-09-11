@@ -1283,7 +1283,7 @@ dependencies = [
 
 [[package]]
 name = "lost-in-space"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "blake3",
  "bytemuck",
@@ -1307,7 +1307,7 @@ dependencies = [
 
 [[package]]
 name = "lost-in-space-cli"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "clap",
  "fits-io",

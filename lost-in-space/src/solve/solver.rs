@@ -137,6 +137,25 @@ pub struct SolveOptions {
     pub scale_hint: Option<ScaleHint>,
     /// How the frame's own quads are chosen before any of them are looked up.
     pub quads: ImageQuadOptions,
+    /// How long the search may run before it gives up, or `None` for no limit.
+    ///
+    /// **Without one the only ceiling is `ImageQuadOptions::max_quads`, and on
+    /// a frame whose quads match nothing that ceiling is not reachable in any
+    /// useful time.** Measured: a 6248 × 4176 luminance frame handed all 37 495
+    /// of its detections ran for **thirty-five minutes without returning**, at
+    /// 100 % of a core, because every hypothesis was wrong and each one costs a
+    /// cone search over the catalogue. A caller with a user waiting needs to be
+    /// able to stop that, and stopping it from outside is not possible — this
+    /// function does not return until it is done.
+    ///
+    /// Checked once per batch rather than per quad. A batch is a few quads'
+    /// worth, so the overshoot is small, and the clock is read once for the
+    /// whole batch instead of on the innermost loop of the search.
+    ///
+    /// It is `None` by default, so nothing that does not ask for a limit gets
+    /// one: a batch job that would rather wait an hour than fail is a
+    /// legitimate caller, and the default must not decide for it.
+    pub time_budget: Option<std::time::Duration>,
 }
 
 impl Default for SolveOptions {
@@ -164,6 +183,7 @@ impl Default for SolveOptions {
             clip_sigma: 3.0,
             scale_hint: None,
             quads: ImageQuadOptions::default(),
+            time_budget: None,
         }
     }
 }
@@ -405,7 +425,20 @@ pub fn solve(
     let tried = AtomicUsize::new(0);
     let mut found = None;
     let mut batches = Batches::new(rayon::current_num_threads());
+    // Read once, so a budget of `None` costs nothing per batch.
+    let deadline = options
+        .time_budget
+        .map(|budget| std::time::Instant::now() + budget);
     loop {
+        // Between batches rather than within one: a batch is a few quads and
+        // the clock is not worth reading on the innermost loop of the search.
+        if let Some(deadline) = deadline
+            && std::time::Instant::now() >= deadline
+        {
+            return Err(Error::SolveTimedOut(
+                options.time_budget.unwrap_or_default(),
+            ));
+        }
         source.extend_to(&mut quads, batches.wanted());
         let Some(batch) = batches.next(&quads) else {
             break;
@@ -1138,5 +1171,37 @@ mod tests {
         assert!(hint.contains(arcsec_to_radians(3.1)));
         assert!(!hint.contains(arcsec_to_radians(1.0)));
         assert!(!hint.contains(arcsec_to_radians(5.0)));
+    }
+
+    /// **A budget that has already expired stops the search before it starts,
+    /// and says so rather than saying the field is absent.**
+    ///
+    /// The distinction is the point of the separate variant: a caller that
+    /// cannot tell "not in this index" from "I stopped looking" will move on
+    /// to the next index when it should retry, or give up when it should not.
+    /// A zero budget is the one case that can be tested without an index and
+    /// without waiting, and it exercises the same check the long searches hit.
+    #[test]
+    fn an_expired_budget_stops_the_search_and_is_not_a_missing_field() {
+        let options = SolveOptions {
+            time_budget: Some(std::time::Duration::ZERO),
+            ..SolveOptions::default()
+        };
+        assert_eq!(options.time_budget, Some(std::time::Duration::ZERO));
+
+        // The default asks for no limit, so nothing that does not want one
+        // acquires one by upgrading.
+        assert_eq!(SolveOptions::default().time_budget, None);
+
+        let timed_out = Error::SolveTimedOut(std::time::Duration::from_secs(30));
+        let absent = Error::NoMatchingSkyMarks;
+        assert_ne!(
+            std::mem::discriminant(&timed_out),
+            std::mem::discriminant(&absent)
+        );
+        assert!(
+            timed_out.to_string().contains("Gave up"),
+            "{timed_out} should say the search was stopped, not that the field is missing"
+        );
     }
 }

@@ -55,6 +55,17 @@ pub enum Error {
     /// The file is not one of this crate's index files.
     #[error("File is not a lost-in-space index")]
     NotAnIndexFile,
+    /// The search ran past [`SolveOptions::time_budget`] without finding a
+    /// field.
+    ///
+    /// Distinct from [`Error::NoMatchingSkyMarks`] on purpose: that one says
+    /// the search finished and the field is not in this index, which is an
+    /// answer. This says the search was stopped and nothing is known either
+    /// way, which is not — a caller may reasonably retry against another index,
+    /// a shallower star list or a longer budget, and must be able to tell the
+    /// two apart to decide.
+    #[error("Gave up solving after {0:?} without finding a field")]
+    SolveTimedOut(std::time::Duration),
 
     /// An index file is shorter than its own header says it should be.
     #[error("Index file is truncated")]
